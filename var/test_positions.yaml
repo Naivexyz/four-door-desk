@@ -1,0 +1,15 @@
+# 本地测试持仓：仅用于验证列表颜色（绿=开多，红=开空）。
+# 这不是交易所真实仓位，也不是用户的实盘持仓。
+# 配置币安 API 后将优先读取真实持仓（只读，不下单）；可将 enabled 改为 false 关闭测试仓位。
+enabled: true
+items:
+  - symbol: BTCUSDT
+    market: spot
+    side: long
+    qty: 0.01
+    note: 本地测试（非实盘）
+  - symbol: ETHUSDT
+    market: futures_um
+    side: short
+    qty: 0.1
+    note: 本地测试（非实盘）

@@ -1,0 +1,215 @@
+# Grok Bot Trading Desk 本地配置
+# 只提醒，不下单（除非在面板打开自动交易并保存了本机密钥）。
+# 不在本文件填写 API Key。
+timezone: Asia/Shanghai
+
+# 公开行情接口（无需密钥）
+endpoints:
+  spot: https://api.binance.com/api/v3/klines
+  futures_um: https://fapi.binance.com/fapi/v1/klines
+
+# 仍保留全局市场/周期，供回退与面板筛选
+markets:
+  - spot
+  - futures_um
+
+intervals:
+  - 15m
+  - 1h
+  - 4h
+  - 1d
+# 1m/5m 不放进主 intervals；由 scan.scalp_intervals 仅对合约追加（见上）
+
+# 交易对宇宙（2026-12-04 由币安公开 ticker/exchangeInfo 按 USDT quoteVolume 现场更新）
+# 加密 / 传统金融各取成交量 TOP 30。排除稳定币对（USDC/FDUSD/TUSD/USDP/DAI/USD1/BUSD/USDE 等）及无趋势意义的报价。
+# 点名标的 SOXL、XAU、SNDK、SKHYNIX（及已加入的 SKHYUSDT）全部保留，且均在 TradFi TOP 30 内。
+# 若 30 档刷新与界面仍流畅，可再试 TOP 50；若明显拖慢则退回仍流畅的一档。
+# markets 只写该标的在币安实际存在的市场，不写假数据。
+universe:
+  crypto:
+    - {symbol: BTCUSDT, name: BTC, markets: [spot, futures_um]}
+    - {symbol: ETHUSDT, name: ETH, markets: [spot, futures_um]}
+    - {symbol: SOLUSDT, name: SOL, markets: [spot, futures_um]}
+    - {symbol: ZECUSDT, name: ZEC, markets: [spot, futures_um]}
+    - {symbol: EVAAUSDT, name: EVAA, markets: [futures_um]}
+    - {symbol: HYPEUSDT, name: HYPE, markets: [spot, futures_um]}
+    - {symbol: XRPUSDT, name: XRP, markets: [spot, futures_um]}
+    - {symbol: NEARUSDT, name: NEAR, markets: [spot, futures_um]}
+    - {symbol: BNBUSDT, name: BNB, markets: [spot, futures_um]}
+    - {symbol: RIVERUSDT, name: RIVER, markets: [futures_um]}
+    - {symbol: DOGEUSDT, name: DOGE, markets: [spot, futures_um]}
+    - {symbol: MEMEUSDT, name: MEME, markets: [spot, futures_um]}
+    - {symbol: FIGHTUSDT, name: FIGHT, markets: [futures_um]}
+    - {symbol: 1000PEPEUSDT, name: 1000PEPE, markets: [futures_um]}
+    - {symbol: STRKUSDT, name: STRK, markets: [spot, futures_um]}
+    - {symbol: ENAUSDT, name: ENA, markets: [spot, futures_um]}
+    - {symbol: SUIUSDT, name: SUI, markets: [spot, futures_um]}
+    - {symbol: ADAUSDT, name: ADA, markets: [spot, futures_um]}
+    - {symbol: UNIUSDT, name: UNI, markets: [spot, futures_um]}
+    - {symbol: TRUMPUSDT, name: TRUMP, markets: [spot, futures_um]}
+    - {symbol: LINKUSDT, name: LINK, markets: [spot, futures_um]}
+    - {symbol: ALGOUSDT, name: ALGO, markets: [spot, futures_um]}
+    - {symbol: BTWUSDT, name: BTW, markets: [futures_um]}
+    - {symbol: TAOUSDT, name: TAO, markets: [spot, futures_um]}
+    - {symbol: AVAXUSDT, name: AVAX, markets: [spot, futures_um]}
+    - {symbol: WLDUSDT, name: WLD, markets: [spot, futures_um]}
+    - {symbol: FILUSDT, name: FIL, markets: [spot, futures_um]}
+    - {symbol: AAVEUSDT, name: AAVE, markets: [spot, futures_um]}
+    - {symbol: ASTERUSDT, name: ASTER, markets: [spot, futures_um]}
+    - {symbol: LTCUSDT, name: LTC, markets: [spot, futures_um]}
+  tradfi:
+    - {symbol: SOXLUSDT, name: SOXL, markets: [futures_um], note: "点名 SOXL"}
+    - {symbol: XAUUSDT, name: XAU, markets: [futures_um], note: "点名 XAU，黄金 TradFi 永续"}
+    - {symbol: SNDKUSDT, name: SNDK, markets: [futures_um], note: "点名 SNDK"}
+    - {symbol: SKHYNIXUSDT, name: SKHYNIX, markets: [futures_um], note: "点名 SKHYIX 的模糊匹配（SK Hynix）"}
+    - {symbol: ANTUSDT, name: ANT, markets: [futures_um]}
+    - {symbol: XAGUSDT, name: XAG, markets: [futures_um]}
+    - {symbol: NVDAUSDT, name: NVDA, markets: [futures_um]}
+    - {symbol: SOXSUSDT, name: SOXS, markets: [futures_um]}
+    - {symbol: KORUUSDT, name: KORU, markets: [futures_um]}
+    - {symbol: MUUSDT, name: MU, markets: [futures_um]}
+    - {symbol: MSTRUSDT, name: MSTR, markets: [futures_um]}
+    - {symbol: SNXXUSDT, name: SNXX, markets: [futures_um]}
+    - {symbol: SKHYUSDT, name: SKHY, markets: [futures_um], note: "SK Hynix ADR，已在名单中保留"}
+    - {symbol: QQQUSDT, name: QQQ, markets: [futures_um]}
+    - {symbol: SPCXUSDT, name: SPCX, markets: [futures_um]}
+    - {symbol: BZUSDT, name: BZ, markets: [futures_um]}
+    - {symbol: CLUSDT, name: CL, markets: [futures_um]}
+    - {symbol: CRCLUSDT, name: CRCL, markets: [futures_um]}
+    - {symbol: GOOGLUSDT, name: GOOGL, markets: [futures_um]}
+    - {symbol: TQQQUSDT, name: TQQQ, markets: [futures_um]}
+    - {symbol: INTCUSDT, name: INTC, markets: [futures_um]}
+    - {symbol: EWYUSDT, name: EWY, markets: [futures_um]}
+    - {symbol: SPYUSDT, name: SPY, markets: [futures_um]}
+    - {symbol: SAMSUNGUSDT, name: SAMSUNG, markets: [futures_um]}
+    - {symbol: DRAMUSDT, name: DRAM, markets: [futures_um]}
+    - {symbol: AMDUSDT, name: AMD, markets: [futures_um]}
+    - {symbol: NBISUSDT, name: NBIS, markets: [futures_um]}
+    - {symbol: TSLAUSDT, name: TSLA, markets: [futures_um]}
+    - {symbol: MUUUSDT, name: MUU, markets: [futures_um]}
+    - {symbol: COINUSDT, name: COIN, markets: [futures_um]}
+
+# 兼容旧字段（扫描以 universe 为准）
+symbols:
+  - BTCUSDT
+  - BNBUSDT
+
+kline_limit: 500
+refresh_seconds: 60   # 后台扫描周期；最新价与未收盘 K 由 WebSocket 独立推送，不阻塞报价
+
+scan:
+  workers: 6
+  # 短线机会层：仅合约扫 1m/5m，避免现货×短周期把公开接口打满（2026-12-08）
+  scalp_intervals: [1m, 5m]
+  scalp_markets: [futures_um]
+  scalp_kline_limit: 300
+
+panel:
+  title: Grok Bot Trading Desk
+  host: 127.0.0.1
+  port: 8765
+  open_browser: true
+
+paper:
+  # auto_fill=true：纸面模拟开仓（2026-12-08 店小二开启；非实盘）
+  auto_fill: true
+  # 开仓依据：四道门「可交易机会」；不用旧趋势通道贴轨信号开仓
+  entry_mode: four_door
+  # 每笔 500U 保证金 × 3 倍杠杆 → 名义 1500 USDT；开仓占用按保证金算（可用保证金 = 权益 − Σ开仓名义/杠杆），3 倍时总名义上限 ≈ 权益×3
+  order_margin_usdt: 500
+  leverage: 3
+  initial_cash: 10000
+  currency: USDT
+  # 无固定保证金配置时回退：新开仓名义 = min(账户权益 × 本比例, 可用现金)
+  trade_fraction: 0.05
+  ledger_path: var/paper_ledger.json
+  briefing_path: var/briefing.md
+  # 成本模型（币安 USDT-M 永续 Regular/VIP0 公开费率；市价单按 taker）
+  # https://www.binance.com/en/fee/futureFee → Maker 0.02% / Taker 0.05%
+  taker_fee_rate: 0.0005
+  maker_fee_rate: 0.0002
+  # 市价滑点：5 bps = 0.05%（买抬价、卖压价）
+  slippage_bps: 5
+  # 资金费：无实时费率时用 0.01%/8h（币安永续默认 interest 常见值）；有 premiumIndex 则用实值
+  funding_rate_default: 0.0001
+  funding_interval_hours: 8
+
+# 自动交易默认关闭。密钥不要写在这里，请用面板「API / 自动交易」。
+autotrade:
+  secrets_path: var/secrets.yaml
+  prefs_path: var/autotrade.yaml
+  state_path: var/autotrade_state.json
+  activity_path: var/activity.jsonl
+  trade_fraction: 0.05          # 单笔不超过当时可用资金的 5%
+  max_notional_usdt: 50         # 同时不超过 50 USDT 名义
+  min_notional_usdt: 11         # 低于此名义则跳过（略高于常见 10 USDT 下限）
+  order_type: MARKET
+  use_testnet: false
+
+indicators:
+  macd_fast: 12
+  macd_slow: 26
+  macd_signal: 9
+  ema_period: 20
+  ema50_period: 50
+  ema200_period: 200
+  atr_period: 14
+  rsi_period: 14
+  vol_sma_period: 20
+
+swing_n: 5
+
+# 通道按通行技术分析画等距平行通道（Price Channel / equidistant channel），
+# 不按某张手绘或截图的具体起笔、斜率或价位校准。
+# 下降：至少两个更低的摆动高点定主趋势线，平行线下移到对侧显著摆动低点。
+# 上升：至少两个更高的摆动低点定主趋势线，平行线上移到对侧显著摆动高点。
+# 横盘/震荡区间画成水平箱体（各边至少两次触及），不把它硬拟合成斜通道。
+# 主通道用较短回看（默认 80 根）；若还有更早的独立结构，最多再画 1–2 条次级通道。
+# 另画少量趋势线与水平支撑/阻力。影线刺破不算破坏；突破看收盘。仍不做上轨空。
+channel:
+  min_swings: 3
+  lookback: 80
+  secondary_lookback: 140
+  min_r2: 0.35
+  max_slope_ratio_diff: 0.6
+  min_inside_ratio: 0.70
+  pierce_atr: 0.35
+  pierce_width: 0.10
+  min_width_atr: 0.8
+  max_width_atr: 12.0
+  max_residual_atr: 1.2
+  min_drop_atr: 0.8
+  flat_slope_atr: 0.8
+
+box:
+  min_lookback: 20
+  max_lookback: 60
+  cluster_atr: 0.5
+  min_touches: 2
+  flat_drift_atr: 0.7
+  min_height_atr: 0.7
+  max_height_atr: 8.0
+  min_inside_ratio: 0.55
+  pierce_atr: 0.45
+
+buy:
+  near_rail_atr: 0.4
+  macd_lookback_bars: 2
+
+
+# OI 异动盯盘（只读展示，不参与开平仓 / 止盈止损）
+# 阈值是 |ΔOI| 相对变化；超过才在面板标「OI 异动」，可按实际波动微调。
+oi_watch:
+  enabled: true
+  refresh_seconds: 60
+  workers: 3
+  request_pause_ms: 80
+  hist_period: 5m
+  hist_limit: 14
+  thresholds:
+    "5m": 0.02   # 2%
+    "15m": 0.05  # 5%
+    "1h": 0.08   # 8%
+
+notify:
+  enabled: true

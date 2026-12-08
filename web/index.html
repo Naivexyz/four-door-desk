@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Grok Bot Trading Desk</title>
+  <script>
+    (function () { try { if (localStorage.getItem("gbt.desk.theme") === "dark") document.documentElement.setAttribute("data-theme", "dark"); } catch (e) {} })();
+  </script>
+  <link rel="stylesheet" href="/static/styles.css?v=desk-ailogo-trade-1208" />
+  <link rel="icon" href="/static/avatar.jpg" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-wrap">
+        <button type="button" id="logoMenuBtn" class="logo-btn" aria-haspopup="true" aria-expanded="false" aria-controls="logoMenu" title="打开 AI 策略盒、AI 接入、活动日志、当日简报">
+          <img class="mark" src="/static/avatar.jpg" width="40" height="40" alt="" />
+          <span id="logoBadge" class="logo-badge" hidden> </span>
+        </button>
+        <div id="logoMenu" class="logo-menu" hidden role="menu">
+          <button type="button" role="menuitem" data-panel="aiAccessPanel">AI 接入</button>
+          <button type="button" role="menuitem" data-panel="aiCard">AI 策略盒</button>
+          <button type="button" role="menuitem" data-panel="activityCard">活动日志</button>
+          <button type="button" role="menuitem" data-panel="briefCard">当日简报</button>
+        </div>
+      </div>
+      <div>
+        <h1 id="title">Grok Bot Trading Desk</h1>
+        <p class="sub" id="subtitle">币安公开 K 线</p>
+      </div>
+    </div>
+    <div class="top-meta">
+      <div class="meta-block">
+        <span class="label">最近更新</span>
+        <strong id="updatedAt">—</strong>
+        <span class="tz">Asia/Shanghai</span>
+      </div>
+      <div class="badge-mode" id="modeBadge">只提醒 · 不下单</div>
+      <div class="market-switch" role="tablist" aria-label="市场筛选">
+        <button type="button" data-market="all" class="spot-entry">全部</button>
+        <button type="button" data-market="spot" class="spot-entry">现货</button>
+        <button type="button" data-market="futures_um" class="is-on">合约</button>
+      </div>
+    </div>
+    <div class="paper-box">
+      <span class="label">纸面资金</span>
+      <strong id="paperEquity">—</strong>
+      <span id="paperPnl" class="pnl">本金 10,000 USDT</span>
+      <span id="paperDd" class="dd">回撤 0.00%</span>
+    </div>
+    <div class="top-actions">
+      <button type="button" id="btnPositions" class="positions-btn">查看持仓</button>
+      <button type="button" id="btnSettings" class="settings-btn">API / 自动交易</button>
+      <button type="button" id="btnTheme" class="theme-toggle" role="switch" aria-checked="false" aria-label="亮色主题" title="切换为暗色（黑底白字）">
+        <span class="theme-toggle-track" aria-hidden="true"><span class="theme-toggle-knob"></span></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="desk">
+    <aside class="symbol-pane">
+      <div class="cat-switch" role="tablist" aria-label="标的分类">
+        <button type="button" data-cat="all" class="is-on">全部</button>
+        <button type="button" data-cat="crypto">加密</button>
+        <button type="button" data-cat="tradfi">传统金融</button>
+        <button type="button" data-cat="rwa" title="币安 U 本位 TradFi 永续全部（只读目录，不进扫描、不记账）">RWA</button>
+      </div>
+      <input type="search" id="symbolSearch" placeholder="搜索交易对，如 BTC、SOXL、黄金…" autocomplete="off" />
+      <p class="pos-legend" id="posLegend" hidden></p>
+      <p class="pos-legend rwa-note" id="rwaNote" hidden></p>
+      <div id="symbolList" class="symbol-list"></div>
+    </aside>
+
+    <div class="desk-main">
+      <section class="toolbar">
+        <div class="tabs intervals" id="intervalTabs"></div>
+        <div class="prices" id="priceStrip"></div>
+        <div class="toolbar-actions">
+          <span id="scanStatus" class="scan-status">正在连接本机服务…</span>
+          <button type="button" id="btnRefresh">刷新</button>
+          <button type="button" id="btnResetLayout" class="ghost" title="把功能窗恢复到默认位置和大小，交易对列表与 K 线主区不动">恢复默认布局</button>
+          <button type="button" id="btnReset" class="ghost">重置纸面账本</button>
+        </div>
+      </section>
+
+      <div class="desk-workspace" id="deskWorkspace">
+      <section class="stage">
+        <div class="chart-card" id="chartCard">
+          <div class="chart-head">
+            <div class="chart-head-main">
+              <div class="chart-title-row">
+                <h2 id="chartTitle">BTCUSDT · 1小时</h2>
+                <span id="chartChannelState" class="chart-channel-state" hidden></span>
+              </div>
+              <div class="chart-head-meta">
+                <div class="strategy-switch" id="strategySwitch" role="tablist" aria-label="策略切换"></div>
+                <div class="chart-head-flags" id="chartHeadFlags">
+                  <div id="ema120Badge" class="ema120-badge" hidden></div>
+                  <div id="oiBadge" class="oi-badge" hidden></div>
+                  <div id="chartResonance" class="resonance-badge" hidden></div>
+                </div>
+              </div>
+            </div>
+            <div class="legend" id="chartLegend">
+              <span><i class="swatch candle"></i>K线</span>
+              <span id="legendEma"><i class="swatch ema"></i>EMA20</span>
+              <span id="legendEmaSlow" hidden><i class="swatch ema-slow"></i>EMA26</span>
+              <span id="legendEma200" hidden><i class="swatch ema200"></i>EMA200</span>
+              <span><i class="swatch channel"></i>下降通道</span>
+              <span><i class="swatch box"></i>横盘箱体</span>
+              <span><i class="swatch buy-arrow"></i>买 / 多</span>
+              <span><i class="swatch sell-arrow"></i>卖 / 空</span>
+            </div>
+          </div>
+          <p class="strategy-note" id="strategyNote" hidden></p>
+          <div class="chart-main-wrap">
+            <div id="channelBadge" class="channel-badge" hidden></div>
+            <div id="klineChart" class="chart-main"></div>
+            <div id="klineResize" class="kline-resize" role="separator" aria-orientation="horizontal" aria-label="拖动调整 K 线高度" title="拖动底边，调整 K 线高度"></div>
+          </div>
+          <div id="macdChart" class="chart-macd"></div>
+          <p class="chart-foot" id="chartFoot" hidden></p>
+          <section id="signalTicker" class="signal-ticker" aria-label="趋势通道内交易信号">
+            <div class="ticker-head">
+              <h3>趋势通道内交易信号</h3>
+            </div>
+            <div id="signalTickerList" class="ticker-list" aria-live="polite">
+              <p class="ticker-empty muted">等待新的合约买卖信号…</p>
+            </div>
+          </section>
+        </div>
+        <div class="table-card tile trade-under-ticker" id="tradeCard" data-tile="tradeCard">
+          <div class="tile-bar" data-tile-drag>
+            <span class="tile-grip" aria-hidden="true"></span>
+            <h2>成交流水</h2>
+            <button type="button" id="btnTradesFromLog" class="ghost trade-detail-btn" aria-expanded="false" aria-haspopup="dialog" title="在独立窗口中打开交易明细">交易明细</button>
+          </div>
+          <p id="paperSimLine" class="paper-sim-line" hidden></p>
+          <div class="trade-log-wrap">
+            <div id="tradeBody" class="trade-log"></div>
+          </div>
+        </div>
+        <div class="side-col">
+          <aside class="reco-card tile" id="recoCard" data-tile="recoCard">
+            <div class="tile-bar" data-tile-drag>
+              <span class="tile-grip" aria-hidden="true"></span>
+              <p class="label">四道门机会 <small>日内 / 波段 · 只读</small></p>
+            </div>
+            <div id="recoAction" class="reco-action watch fd-status opp-wait">读取中</div>
+            <p id="recoHeadline" class="reco-headline">正在按四道门计算机会…</p>
+            <div id="recoItems" class="reco-items"></div>
+          </aside>
+          <section class="radar-card tile" id="radarCard" data-tile="radarCard">
+            <div class="radar-head tile-bar" data-tile-drag>
+              <span class="tile-grip" aria-hidden="true"></span>
+              <div class="tile-bar-text">
+                <h2>信号雷达</h2>
+              </div>
+            </div>
+            <canvas id="signalRadar" width="280" height="280" aria-label="信号雷达"></canvas>
+            <div class="radar-legend">
+              <span><i class="lg in"></i>箱体内</span>
+              <span><i class="lg out"></i>箱体外</span>
+              <span class="muted">买/卖用细环标出</span>
+            </div>
+          </section>
+        </div>
+      </section>
+
+
+
+      <section class="lower" id="signalRow">
+        <div class="table-card tile" id="signalCard" data-tile="signalCard">
+          <div class="tile-bar" data-tile-drag>
+            <span class="tile-grip" aria-hidden="true"></span>
+            <h2>分周期信号 <small>仅合约</small></h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>分类</th>
+                  <th>标的</th>
+                  <th>市场</th>
+                  <th>周期</th>
+                  <th>信号</th>
+                  <th>价格</th>
+                  <th>K线时间</th>
+                  <th>结构</th>
+                  <th>理由</th>
+                </tr>
+              </thead>
+              <tbody id="signalBody">
+                <tr><td colspan="9" class="muted">等待本轮扫描结果…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="lower" id="lowerSplit" hidden></section>
+      </div>
+      <section class="opp-row" id="opportunityRow">
+        <div class="table-card opp-card" id="opportunityCard">
+          <div class="opp-head">
+            <h2>四道门机会 <small>完整列表 · 定周期 → 看趋势 → 关键位 → 信号 · 策略组展示 · 只读不下单 · 日常请看右侧工作列表</small></h2>
+            <div class="opp-style" id="oppStyleSwitch" role="tablist" aria-label="交易类型（门1 定周期）">
+              <button type="button" data-style="scalp" title="5分钟">短线 5m</button>
+              <button type="button" data-style="intraday" title="15分钟/30分钟">日内 15m/30m</button>
+              <button type="button" data-style="swing" class="is-on" title="1小时/4小时/日线">波段 1h/4h/日</button>
+            </div>
+            <div class="opp-counts" id="oppCounts"></div>
+          </div>
+          <p class="opp-note muted" id="oppNote">正在按四道门计算机会…</p>
+          <div class="opp-grid" id="oppGrid"></div>
+          <details class="opp-rules"><summary>本层规则库（按策略组 G1–G9；G9 不进判定）</summary><ul id="oppRules"></ul></details>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <div id="signalToasts" class="toast-stack" hidden></div>
+
+  <div id="logoBackdrop" class="logo-backdrop" hidden></div>
+  <div id="logoPanels" class="logo-panels">
+      <div class="table-card logo-panel" id="aiAccessPanel" hidden>
+        <div class="panel-head" data-logo-drag>
+          <span class="tile-grip" aria-hidden="true"></span>
+          <h2>AI 接入 <small>密钥只保存在本机</small></h2>
+          <button type="button" class="ghost panel-close" data-close-panel="aiAccessPanel">关闭</button>
+        </div>
+        <div class="ai-setup" id="aiSetup">
+          <div class="ai-providers" id="aiProviders" role="listbox" aria-label="选择模型提供商"></div>
+          <div class="ai-fields">
+            <label class="ai-field">
+              <span>模型</span>
+              <input id="aiModel" list="aiModelList" placeholder="官方默认模型，可改" autocomplete="off" />
+              <datalist id="aiModelList"></datalist>
+            </label>
+            <label class="ai-field" id="aiBaseWrap">
+              <span>Base URL</span>
+              <input id="aiBaseUrl" placeholder="自定义或覆盖官方地址，例如 https://api.example.com/v1" autocomplete="off" />
+            </label>
+            <label class="ai-field ai-key-field">
+              <span>API Key（只保存在本机，界面始终掩码）</span>
+              <input id="aiKey" type="password" placeholder="尚未配置，在此粘贴后点保存" autocomplete="off" />
+            </label>
+          </div>
+          <div class="ai-actions">
+            <button type="button" id="btnAiSave">保存到本机</button>
+            <button type="button" class="ghost" id="btnAiTest">测试连接</button>
+            <button type="button" class="ghost danger" id="btnAiClear">清除该提供商密钥</button>
+            <span id="aiSetupStatus" class="scan-status">未配置密钥时不会调用云端模型</span>
+          </div>
+        </div>
+      </div>
+
+        <div class="table-card logo-panel" id="activityCard" hidden>
+          <div class="panel-head" data-logo-drag>
+            <span class="tile-grip" aria-hidden="true"></span>
+            <h2>活动日志 <small>下单与连接，不含密钥</small></h2>
+            <button type="button" class="ghost panel-close" data-close-panel="activityCard">关闭</button>
+          </div>
+          <ul id="activityList" class="activity-list">
+            <li class="muted">暂无记录</li>
+          </ul>
+        </div>
+        <section class="alpha-card ai-card logo-panel" id="aiCard" hidden>
+          <div class="ai-head">
+            <div class="ai-head-row panel-head" data-logo-drag>
+              <span class="tile-grip" aria-hidden="true"></span>
+              <h2>AI 策略盒</h2>
+              <button type="button" id="btnAiAccess" class="ai-access-btn" aria-expanded="false" aria-controls="aiAccessPanel">AI 接入</button>
+              <button type="button" class="ghost panel-close" data-close-panel="aiCard">关闭</button>
+            </div>
+          </div>
+          <div class="alpha-grid">
+            <div class="alpha-input">
+              <label for="alphaPrompt">提示词 / 策略条件</label>
+              <textarea id="alphaPrompt" rows="8" spellcheck="false" placeholder="可填写本机筛选条件，或任意要发给模型的提示。"></textarea>
+              <label class="ai-ctx">
+                <input type="checkbox" id="aiIncludeChart" />
+                发送查询时附加当前图表标的与周期
+              </label>
+              <div class="alpha-actions">
+                <button type="button" id="btnAlphaRun">开始筛选</button>
+                <button type="button" id="btnAiSend">发送查询</button>
+                <span id="alphaStatus" class="scan-status">筛选：等待提交</span>
+                <span id="aiQueryStatus" class="scan-status">查询：等待输入</span>
+              </div>
+            </div>
+            <div class="alpha-flow">
+              <div class="alpha-counts" id="alphaCounts">
+                <span>总数 <b id="alphaTotal">—</b></span>
+                <span>通过 <b id="alphaKept">—</b></span>
+                <span>淘汰 <b id="alphaDrop">—</b></span>
+              </div>
+              <ol class="flow-steps" id="alphaSteps"></ol>
+              <pre class="flow-log" id="alphaLog"></pre>
+              <details class="ai-result-fold" id="aiResultFold">
+                <summary>模型返回</summary>
+                <div class="ai-result-col">
+                  <p class="hint" id="aiResultMeta" hidden></p>
+                  <pre class="ai-result" id="aiResult"></pre>
+                  <div class="ai-history" id="aiHistory"></div>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div class="alpha-results">
+            <h3>符合条件的结果</h3>
+            <p class="hint" id="alphaResultHint" hidden></p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>代币</th>
+                    <th>链</th>
+                    <th>币安合约</th>
+                    <th>其他交易所</th>
+                    <th>IO（USDT）</th>
+                    <th>市值</th>
+                    <th>IO/市值</th>
+                    <th>近一年最大涨幅</th>
+                  </tr>
+                </thead>
+                <tbody id="alphaBody">
+                  <tr><td colspan="8" class="muted">等待筛选结果…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <div class="table-card logo-panel" id="briefCard" hidden>
+          <div class="panel-head" data-logo-drag>
+            <span class="tile-grip" aria-hidden="true"></span>
+            <h2>当日简报 <small id="briefPath"></small></h2>
+            <button type="button" class="ghost panel-close" data-close-panel="briefCard">关闭</button>
+          </div>
+          <div id="briefing" class="briefing">等待简报…</div>
+        </div>
+  </div>
+  <script>
+    (function () {
+      ["aiCard", "aiAccessPanel", "activityCard", "briefCard", "logoMenu", "logoBackdrop"].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.hidden = true;
+      });
+    })();
+  </script>
+
+  <footer hidden></footer>
+
+
+  <div id="positionsBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="positionsDrawer" class="drawer positions-drawer" hidden>
+    <div class="drawer-head">
+      <h2>查看持仓</h2>
+      <div class="drawer-head-actions">
+        <button type="button" id="btnRefreshPositions" class="ghost">刷新</button>
+        <button type="button" id="btnClosePositions" class="ghost">关闭</button>
+      </div>
+    </div>
+    <p id="positionsBanner" class="pos-banner" hidden></p>
+    <h3 class="pos-sec-title">币安真实持仓</h3>
+    <div class="pos-table-wrap">
+      <table class="pos-table" id="realPosTable">
+        <thead>
+          <tr>
+            <th>标的</th><th>市场</th><th>方向</th><th>数量</th>
+            <th>开仓均价</th><th>标记/现价</th><th>未实现盈亏</th><th>杠杆</th><th>OI</th>
+          </tr>
+        </thead>
+        <tbody id="realPosBody">
+          <tr><td colspan="9" class="muted">尚未查询</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 class="pos-sec-title">纸面 / 本地</h3>
+    <div class="pos-table-wrap">
+      <table class="pos-table" id="localPosTable">
+        <thead>
+          <tr>
+            <th>标的</th><th>市场</th><th>方向</th><th>数量</th>
+            <th>开仓均价</th><th>标记/现价</th><th>持仓金额</th><th>未实现盈亏</th><th>杠杆</th><th>来源</th><th>OI</th>
+          </tr>
+        </thead>
+        <tbody id="localPosBody">
+          <tr><td colspan="11" class="muted">无</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="trades-sec" id="tradesSection">
+      <div class="trades-sec-head">
+        <button type="button" id="btnToggleTrades" class="ghost trade-detail-btn" aria-expanded="false" aria-haspopup="dialog" title="在独立窗口中打开交易明细">交易明细</button>
+      </div>
+    </div>
+    <p class="hint" id="positionsHint" hidden></p>
+  </aside>
+
+  <div id="settingsBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="settingsDrawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <h2>API / 自动交易</h2>
+      <button type="button" id="btnCloseSettings" class="ghost">关闭</button>
+    </div>
+    <label>API Key
+      <input type="text" id="inpKey" autocomplete="off" spellcheck="false" placeholder="未配置" />
+    </label>
+    <label>API Secret
+      <input type="password" id="inpSecret" autocomplete="off" spellcheck="false" placeholder="未配置" />
+    </label>
+    <label class="check"><input type="checkbox" id="inpTestnet" /> 使用 Testnet</label>
+    <label class="check danger"><input type="checkbox" id="inpAuto" /> 开启自动化交易</label>
+    <div class="limits">
+      <label>单笔占可用资金比例
+        <input type="number" id="inpFrac" min="0.001" max="0.25" step="0.005" />
+      </label>
+      <label>单笔名义上限（USDT）
+        <input type="number" id="inpMax" min="0" step="1" />
+      </label>
+      <label>单笔最小名义（USDT）
+        <input type="number" id="inpMin" min="0" step="1" />
+      </label>
+    </div>
+    <div class="drawer-actions">
+      <button type="button" id="btnTest">测试连接</button>
+      <button type="button" id="btnSaveSettings">保存</button>
+    </div>
+    <p id="settingsMsg" class="settings-msg"></p>
+  </aside>
+
+
+  <div id="noteStarTip" class="note-star-tip" hidden>
+    <div class="note-star-tip-text" id="noteStarTipText"></div>
+  </div>
+
+  <div id="strategyTip" class="strategy-tip" hidden>
+    <div class="strategy-tip-arrow" aria-hidden="true"></div>
+    <div class="strategy-tip-verdict" id="strategyTipVerdict">观望</div>
+    <p class="strategy-tip-status" id="strategyTipStatus"></p>
+  </div>
+
+  <div id="signalWhyTip" class="strategy-tip signal-why-tip" hidden>
+    <div class="strategy-tip-arrow" aria-hidden="true"></div>
+    <ul class="signal-why-list" id="signalWhyList"></ul>
+  </div>
+
+  <div id="chartBadgeTip" class="strategy-tip chart-badge-tip" hidden>
+    <div class="strategy-tip-arrow" aria-hidden="true"></div>
+    <div class="strategy-tip-verdict" id="chartBadgeTipVerdict"></div>
+    <ul class="signal-why-list" id="chartBadgeTipList"></ul>
+  </div>
+
+  <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+  <script src="/static/app.js?v=desk-drop-1m-2155"></script>
+  <script src="/static/tiles.js?v=desk-ailogo-trade-1208"></script>
+</body>
+</html>
