@@ -699,6 +699,9 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
     for sig in signals:
         if getattr(sig, "market", "") != SIM_MARKET:
             continue
+        # 2026-12-09：1 分钟不参与平仓判断。1m 已禁止开仓，但仍会用 1m 硬止损平掉其他周期的仓。
+        if str(getattr(sig, "interval", "") or "") == "1m":
+            continue
         if sig.price is None or float(sig.price) <= 0:
             continue
         by_key.setdefault(_pos_key(sig.symbol, sig.market), []).append(sig)
