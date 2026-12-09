@@ -24,6 +24,7 @@ from .paper_sim import (
     HALF_WIDTH_K,
     MAX_STOP_LOSS_PCT,
     REPORT_AT,
+    STOP_ATR_MULT,
     plan as plan_paper_sim,
     plan_four_door,
     seed_four_door_baseline,
@@ -182,6 +183,15 @@ class PaperLedger:
         self.entry_mode = str(paper.get("entry_mode", "channel") or "channel").lower()
         self.order_margin_usdt = float(paper["order_margin_usdt"]) if paper.get("order_margin_usdt") is not None else None
         self.leverage = float(paper["leverage"]) if paper.get("leverage") is not None else None
+        # 2026-12-09：align_with_live=true 时单笔保证金改写为实盘上限/实盘杠杆
+        # （50U / autotrade.leverage，默认 3 → ≈ 16.67U；改 5X 则为 10U）；
+        # 默认 false，不静默改变正在跑的纸面规模（仍是 500U×paper.leverage）。
+        self.align_with_live = bool(paper.get("align_with_live", False))
+        if self.align_with_live:
+            at = cfg.get("autotrade") or {}
+            live_cap = float(at.get("max_notional_usdt", 50) or 50)
+            live_lev = float(at.get("leverage", 0) or 0) or float(self.leverage or 3)
+            self.order_margin_usdt = live_cap / live_lev
         self.four_door_baseline_at: str | None = None
         self.taker_fee_rate = float(paper.get("taker_fee_rate", DEFAULT_TAKER_FEE))
         self.maker_fee_rate = float(paper.get("maker_fee_rate", DEFAULT_MAKER_FEE))
@@ -451,19 +461,26 @@ class PaperLedger:
         return rows
 
     def _stop_price(self, pos: dict[str, Any]) -> float | None:
-        """半宽硬止损；半宽超过入场价 10%（或负价）时用入场价 ±10% 封顶。"""
+        """实时硬止损价：距离 = max(区宽半宽, 1×入场时刻 ATR)，封顶入场价 10%。
+
+        与 paper_sim._stop_distance 同口径（canonical 定义见 paper_sim，
+        本函数只复用公式、不反向 import 该函数）。
+        无 entry_atr（改动前已开的老仓）回退仅区宽半宽。
+        """
         entry = float(pos.get("entry_price") or 0)
         width = float(pos.get("entry_width") or 0)
         if entry <= 0 or width <= 0:
             return None
+        atr = float(pos.get("entry_atr") or 0) or None
         half = HALF_WIDTH_K * width
-        cap = entry * MAX_STOP_LOSS_PCT
+        atr_part = STOP_ATR_MULT * atr if atr else 0.0
+        dist = min(max(half, atr_part), entry * MAX_STOP_LOSS_PCT)
         if str(pos.get("side") or "long") == "short":
-            return min(entry + half, entry + cap)
-        return max(entry - half, entry - cap)
+            return entry + dist
+        return entry - dist
 
     def check_hard_stops_live(self, quotes: dict | None = None) -> list[dict[str, Any]]:
-        """用实时标记价判断半宽硬止损；成交价=止损价±滑点。
+        """用实时标记价判断硬止损；成交价=止损价±滑点。
 
         不用 miniTicker 的 24h high/low，也不用已收盘 K 线缓存高低：
         入场前影线 / 同根入场棒会导致现价仍完好时假平。
@@ -516,12 +533,12 @@ class PaperLedger:
             )
             if side == "long":
                 row = self._close_long(
-                    sig, now, pos, price_override=stop, note_override="硬止损（实时）：浮亏达半宽或入场价10%上限。纸面已平多"
+                    sig, now, pos, price_override=stop, note_override="硬止损（实时）：浮亏达止损距离或入场价10%上限。纸面已平多"
                 )
                 row["kind"] = "卖出"
             else:
                 row = self._close_short(
-                    sig, now, pos, price_override=stop, note_override="硬止损（实时）：浮亏达半宽或入场价10%上限。纸面已平空"
+                    sig, now, pos, price_override=stop, note_override="硬止损（实时）：浮亏达止损距离或入场价10%上限。纸面已平空"
                 )
                 row["kind"] = "平空"
             row["sim"] = True
@@ -674,7 +691,7 @@ class PaperLedger:
         return rows
 
     def apply_signals(self, signals: list[Signal], prices: dict[str, float], charts: dict | None = None) -> list[dict[str, Any]]:
-        """按纸面模拟规则记账：合约箱体/通道开多开空，半宽硬止损。"""
+        """按纸面模拟规则记账：合约箱体/通道开多开空，新版硬止损 max(区宽半宽, 1×ATR）。"""
         with self._risk_lock:
             return self._apply_signals_unlocked(signals, prices, charts=charts)
 
@@ -702,7 +719,8 @@ class PaperLedger:
         if not self.sim_started_at:
             self.sim_started_at = now
         self.sim_running = True
-        self.sim_report_at = self.sim_report_at or REPORT_AT
+        # 2026-12-09：REPORT_AT 只保留作回退；每轮扫描把 sim_report_at 写成当下时间。
+        self.sim_report_at = now
         self.allow_reverse_short = bool(ALLOW_REVERSE_SHORT)
         new_rows: list[dict[str, Any]] = []
 
@@ -714,6 +732,9 @@ class PaperLedger:
             pos["entry_structure"] = ex.get("sim_entry_structure")
             pos["entry_slope"] = ex.get("sim_entry_slope")
             pos["entry_regime"] = ex.get("sim_entry_regime")
+            # 2026-12-09：入场时刻 ATR（供硬止损 max(区宽半宽, 1×ATR) 与备用出场追踪止损用）
+            if ex.get("entry_atr") is not None:
+                pos["entry_atr"] = ex.get("entry_atr")
             pos["pending_bar"] = None
             # 不用入场棒高低作止损依据（入场前影线会假平）
             pos["last_bar_high"] = None

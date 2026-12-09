@@ -3,13 +3,13 @@
 规则（t2008 + t2010）：
   - 合约 futures_um；MACD / 均线交叉 / 均线压制不直接开平仓。
   - 结构行情分类：箱体/横盘=震荡（range）；上升/下降通道或已确认真拐点=趋势。
-  - 震荡：下沿做多、上沿可做空（均值回归）；有效对侧止盈；半宽硬止损。
+  - 震荡：下沿做多、上沿可做空（均值回归）；有效对侧止盈；新版硬止损。
   - 趋势：不逆势；不做趋势通道的贴边接飞刀。只做顺势真拐点
     （向下真拐点开/持空；向上真拐点开/持多），结构仍朝该方向则继续拿，不 scalp 第一次反抽。
   - 结构仍标为下降通道时不开新多（即使出现向上真拐点，也要等不再是下降通道）；
     对称地，仍标为上升通道时不开新空（即使出现向下真拐点）。已有仓不因此强平。
   - MACD 常规背离只作开仓质量过滤：动量明显打架则跳过弱单；顺势真拐点不强制要求背离。
-  - 硬止损：多空浮亏价格距离 ≥ 约半宽即平，不绑定 pending_retest。
+  - 硬止损：多空浮亏价格距离 ≥ 止损距离即平，不绑定 pending_retest。
   - 平空只是买平，不自动反手开多。
 
 绝不向交易所下单。
@@ -30,7 +30,22 @@ REPORT_AT = "2026-12-05 21:29"
 SIM_MARKET = "futures_um"
 INTERVAL_RANK = {"1h": 0, "4h": 1, "15m": 2, "1d": 3}
 HALF_WIDTH_K = 0.5
-MAX_STOP_LOSS_PCT = 0.10  # 半宽硬止损最多亏入场价的 10%
+STOP_ATR_MULT = 1.0  # 2026-12-09：止损距离 = max(区宽半宽, 1×ATR)，封顶入场价 10%
+MAX_STOP_LOSS_PCT = 0.10  # 硬止损最多亏入场价的 10%
+
+
+def _stop_distance(entry: float, width: float, atr: float | None = None) -> float:
+    """硬止损距离（canonical 定义，ledger._stop_price 与回测沿用同一口径）。
+
+    距离 = max(区宽半宽, STOP_ATR_MULT × ATR)，封顶入场价 10%。
+    无 ATR 时回退旧口径（仅区宽半宽，同样封顶 10%）。
+    """
+    half = HALF_WIDTH_K * width if width > 0 else 0.0
+    atr_part = STOP_ATR_MULT * atr if atr is not None and atr > 0 else 0.0
+    dist = max(half, atr_part)
+    if entry > 0:
+        dist = min(dist, entry * MAX_STOP_LOSS_PCT)
+    return dist
 
 
 @dataclass
@@ -167,19 +182,19 @@ def _price_loss(existing: dict[str, Any], pos_key: str, ledger: "PaperLedger") -
     return entry - mark
 
 
-def _stop_level(existing: dict[str, Any], st_width: float) -> float | None:
-    """半宽硬止损；半宽超过入场价 10%（或落到负价）时，用入场价 ±10% 封顶。"""
+def _stop_level(existing: dict[str, Any], st_width: float, atr: float | None = None) -> float | None:
+    """硬止损价：距离 = max(区宽半宽, 1×ATR)，封顶入场价 10%（或落到负价时用封顶价）。
+
+    atr：入场时刻 ATR（持仓 entry_atr）；无 ATR 回退旧口径（仅区宽半宽）。
+    """
     entry = _num(existing.get("entry_price"))
     width = _ref_width(existing, st_width)
     if entry <= 0 or width <= 0:
         return None
-    half = HALF_WIDTH_K * width
-    cap = entry * MAX_STOP_LOSS_PCT
+    dist = _stop_distance(entry, width, atr)
     if str(existing.get("side") or "long") == "short":
-        raw = entry + half
-        return min(raw, entry + cap)
-    raw = entry - half
-    return max(raw, entry - cap)
+        return entry + dist
+    return entry - dist
 
 
 def _hard_stop_hit(
@@ -191,21 +206,24 @@ def _hard_stop_hit(
     bar_high: float | None = None,
     bar_low: float | None = None,
     bar_time: str | None = None,
+    atr: float | None = None,
 ) -> tuple[bool, float | None]:
     """返回 (是否触发, 止损价)。
 
-    半宽硬止损以标记/实时浮亏为准。
+    硬止损以标记/实时浮亏为准，距离 = max(区宽半宽, 1×ATR)，封顶入场价 10%。
     收盘 K 线高低刺穿仅在该 K 线时间晚于开仓时间时计入，避免入场前影线或同根入场棒假平。
+    atr 未传时用持仓 entry_atr（入场时刻 ATR），都没有则回退仅区宽半宽。
     """
-    stop = _stop_level(existing, st_width)
+    if atr is None:
+        atr = _num(existing.get("entry_atr")) or None
+    stop = _stop_level(existing, st_width, atr)
     width = _ref_width(existing, st_width)
     if stop is None or width <= 0:
         return False, None
     side = str(existing.get("side") or "long")
     entry = _num(existing.get("entry_price"))
-    # 浮亏触发距离 = min(半宽, 入场价10%)，与封顶后的止损价一致
-    half = HALF_WIDTH_K * width
-    trigger_loss = min(half, entry * MAX_STOP_LOSS_PCT) if entry > 0 else half
+    # 浮亏触发距离与封顶后的止损价一致
+    trigger_loss = _stop_distance(entry, width, atr)
     mark_loss = _price_loss(existing, pos_key, ledger)
     if trigger_loss > 0 and mark_loss >= trigger_loss:
         return True, stop
@@ -350,7 +368,7 @@ def _stamp_extras(sig: Signal, st: dict[str, Any], regime: str) -> None:
 
 
 def _zone_width(row: dict[str, Any]) -> float | None:
-    """从四道门门3主动关键区取宽度，供已有半宽硬止损沿用；没有则返回 None（不发明新止损）。"""
+    """从四道门门3主动关键区取宽度，供已有硬止损沿用；没有则返回 None（不发明新止损）。"""
     doors = row.get("doors") or {}
     d3 = doors.get("3") or {}
     zones = d3.get("zones") or []
@@ -375,8 +393,13 @@ def _four_door_fill_key(side: str, symbol: str, market: str, interval: str, bar_
 
 
 def collect_four_door_tradeables(charts: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """从本轮扫描 charts 评估四道门，只返回 status=可交易机会 的行（1m 已被机会层降级）。"""
-    from .opportunity import evaluate_chart, style_for_interval
+    """从本轮扫描 charts 评估四道门，只返回 status=可交易机会 的行（1m 已被机会层降级）。
+
+    每行附 entry_atr：信号根的 ATR（opportunity._atr 截尾均值），供硬止损
+    max(区宽半宽, 1×ATR) 与备用出场 ATR 追踪止损使用。这是入场时刻 ATR，
+    不是当前 ATR（实时轮询无 K 线可算当前 ATR）。
+    """
+    from .opportunity import _atr, _closed_candles, evaluate_chart, style_for_interval
 
     out: list[dict[str, Any]] = []
     if not charts:
@@ -406,8 +429,29 @@ def collect_four_door_tradeables(charts: dict[str, Any] | None) -> list[dict[str
             px = 0.0
         if px <= 0:
             continue
+        try:
+            bars = _closed_candles(chart)
+            row["entry_atr"] = _atr(bars) or None
+        except Exception:
+            row["entry_atr"] = None
         out.append(row)
     return out
+
+
+def _fd_row_rank(row: dict[str, Any]) -> tuple:
+    """四道门开仓排序：质量备注数越少越好、门 4 命中形态数越少越好，
+    再按标的 / 周期 / bar_time / 方向升序（确定性平局打破）。"""
+    d4 = (row.get("doors") or {}).get("4") or {}
+    patterns = d4.get("patterns") or []
+    quality = row.get("quality") or []
+    return (
+        len(quality),
+        len(patterns),
+        str(row.get("symbol") or ""),
+        str(row.get("interval") or ""),
+        str(row.get("bar_time") or ""),
+        str(row.get("direction") or ""),
+    )
 
 
 def seed_four_door_baseline(ledger: "PaperLedger", charts: dict[str, Any] | None) -> int:
@@ -492,15 +536,64 @@ def historical_fd_fund_skip_keys(trades: list[dict[str, Any]] | None) -> set[str
     return keys
 
 
+def _fd_position_caps(ledger: "PaperLedger") -> tuple[int, float]:
+    """四道门仓位上限（由杠杆推导，未填则按公式算；显式填值可覆盖为更紧的数）。
+
+    max_concurrent_positions 默认 = 本金 / 单笔保证金（1 万 / 500 = 20 仓）；
+    max_total_notional_usdt 默认 = 仓数 × 单笔保证金 × paper.leverage
+    （3X 时 20×500×3 = 30000U；改 5X 自动变 50000U，10X 变 100000U）。
+    """
+    cfg = getattr(ledger, "cfg", None) or {}
+    paper_cfg = cfg.get("paper") or {}
+    margin = _num(getattr(ledger, "order_margin_usdt", None))
+    if margin <= 0:
+        margin = _num(paper_cfg.get("order_margin_usdt"), 500.0) or 500.0
+    lev = _num(getattr(ledger, "leverage", None))
+    if lev <= 0:
+        lev = _num(paper_cfg.get("leverage"), 3.0) or 3.0
+    cash = _num(getattr(ledger, "initial_cash", None))
+    if cash <= 0:
+        cash = _num(paper_cfg.get("initial_cash"), 10000.0) or 10000.0
+    default_pos = int(cash // margin) if margin > 0 else 20
+    try:
+        max_pos = int(paper_cfg.get("max_concurrent_positions") or default_pos)
+    except (TypeError, ValueError):
+        max_pos = default_pos
+    default_notional = max_pos * margin * lev
+    try:
+        max_notional = float(paper_cfg.get("max_total_notional_usdt") or default_notional)
+    except (TypeError, ValueError):
+        max_notional = default_notional
+    return (max_pos if max_pos > 0 else default_pos, max_notional if max_notional > 0 else default_notional)
+
+
 def plan_four_door(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str) -> list[Decision]:
-    """仅对「新出现」的四道门可交易机会开纸面仓；不做旧通道开仓。"""
+    """仅对「新出现」的四道门可交易机会开纸面仓；不做旧通道开仓。
+
+    仓位上限由杠杆推导（见 _fd_position_caps；默认满杠杆 20 仓 / 30000U，
+    改 paper.leverage 为 5X 则名义上限自动变 50000U）：
+    按 _fd_row_rank 只开最好的；被上限拦下的机会
+    不生成 Decision、不写流水、不贴"现金不足/保证金不足"标签——上限拦下
+    只是本轮不开，那两个文案会把信号 K 永久作废。
+    """
     allow_short = bool(ALLOW_REVERSE_SHORT)
     ledger.allow_reverse_short = allow_short
     decisions: list[Decision] = []
     used_keys: set[str] = set()
     used_pos: set[str] = set()
 
-    for row in collect_four_door_tradeables(charts):
+    max_pos, max_notional = _fd_position_caps(ledger)
+    margin = _num(getattr(ledger, "order_margin_usdt", None))
+    lev = _num(getattr(ledger, "leverage", None))
+    per_trade_notional = margin * lev if margin > 0 and lev > 0 else 1500.0
+    open_count = len(getattr(ledger, "positions", None) or {})
+    try:
+        open_notional = float(ledger.open_entry_notional())
+    except Exception:
+        open_notional = 0.0
+
+    rows = sorted(collect_four_door_tradeables(charts), key=_fd_row_rank)
+    for row in rows:
         direction = row.get("direction")
         side = "long" if direction == "多" else "short"
         if side == "short" and not allow_short:
@@ -521,6 +614,11 @@ def plan_four_door(ledger: "PaperLedger", charts: dict[str, Any] | None, now: st
         dedupe = f"fd|pos|{symbol}|{market}|{interval}|{side}"
         if dedupe in ledger.filled_keys or dedupe in used_keys:
             continue
+        # 仓位上限：本轮不开，不生成 Decision、不写流水、不贴资金不足标签
+        if open_count + len(decisions) >= max_pos:
+            continue
+        if open_notional + per_trade_notional * (len(decisions) + 1) > max_notional + 1e-9:
+            continue
         price = float(row.get("price"))
         width = _zone_width(row)
         why = str(row.get("why") or "四道门可交易机会")
@@ -534,6 +632,9 @@ def plan_four_door(ledger: "PaperLedger", charts: dict[str, Any] | None, now: st
         }
         if width is not None:
             extras["sim_entry_width"] = width
+        entry_atr = row.get("entry_atr")
+        if entry_atr is not None and _num(entry_atr) > 0:
+            extras["entry_atr"] = float(entry_atr)
         sig = Signal(
             action=action,
             symbol=symbol,
@@ -564,7 +665,7 @@ def plan_four_door(ledger: "PaperLedger", charts: dict[str, Any] | None, now: st
 #   3) 只有趋势结束才平：高一级（5m→15m、15m→1h、1h→4h、4h→1d）收盘确认原趋势被破坏
 #      （多单：收盘跌破下轨；空单：收盘升破上轨）才平；更高两级说法相反 → 有分歧，不平。
 #   4) 突破后又收回通道里不算；确认用收盘，不用影线。
-#   5) 半宽硬止损保留，距离不改。
+#   5) 硬止损保留，距离改为 max(区宽半宽, 1×ATR）（2026-12-09）。
 FD_HIGHER_INTERVAL = {"1m": "5m", "5m": "15m", "15m": "1h", "30m": "1h", "1h": "4h", "4h": "1d"}
 
 
@@ -614,13 +715,12 @@ def _fd_channel_candidates(sig: Signal) -> tuple[list[dict[str, Any]], float]:
 def _fd_tf_view(sig: Signal, side: str | None = None) -> dict[str, Any] | None:
     """某一周期用于趋势结束判断的通道，以及该周期已收盘 K 的收盘价相对上下轨的位置（只用收盘）。
 
-    2026-12-08 22:28 店小二：主通道可能是价格早已离开的旧通道。选择规则：
+    2026-12-09 根因修复：以前只选"包含收盘价"的通道，where 恒为 inside，
+    _fd_trend_end 的 exit/conflict 实际不可达。现改为：
       1) 主通道包含该周期收盘 → 仍用主通道；
-      2) 主通道不包含 → 在主通道 + 次级通道里找包含该收盘的通道；多条时依次比较：
-         a. 与持仓方向一致（多单→上升通道，空单→下降通道）；
-         b. 最近仍包住价格：起点 start_index 更靠后（更近的结构）；
-         c. 通道更窄；
-      3) 都没有包含收盘的通道（或该周期没有通道）→ 返回 None，视为无法判断，不平仓。
+      2) 主通道不包含收盘 → 仍用主通道比出 below/above（主通道才是趋势结构）；
+      3) 无主通道 → 取离收盘最近的次级通道比出 below/above；
+      4) 该周期没有任何通道 → 返回 None，视为无法判断，不平仓。
     """
     cands, close = _fd_channel_candidates(sig)
     if not cands or close <= 0:
@@ -630,21 +730,19 @@ def _fd_tf_view(sig: Signal, side: str | None = None) -> dict[str, Any] | None:
     if main is not None and main["contains"]:
         chosen = main
         pick = "主通道包含收盘"
+    elif main is not None:
+        chosen = main
+        pick = "主通道不含收盘，仍用主通道比对收盘位置"
     else:
-        containing = [c for c in cands if c["contains"]]
-        if not containing:
-            return None
-        want = "上升" if side == "long" else ("下降" if side == "short" else "")
-        containing.sort(
-            key=lambda c: (
-                0 if (want and c["kind"].startswith(want)) else 1,
-                -c["start_index"],
-                c["upper"] - c["lower"],
-            )
-        )
-        chosen = containing[0]
-        aligned = bool(want and chosen["kind"].startswith(want))
-        pick = f"主通道不含收盘，改用{chosen['role']}（{'与持仓方向一致' if aligned else '无同向通道，取最近包住价格者'}）"
+        def _dist(c: dict[str, Any]) -> float:
+            if close < c["lower"]:
+                return c["lower"] - close
+            if close > c["upper"]:
+                return close - c["upper"]
+            return 0.0
+
+        chosen = min(cands, key=lambda c: (_dist(c), c["upper"] - c["lower"]))
+        pick = "无主通道，取离收盘最近的次级通道"
     lower = chosen["lower"]
     upper = chosen["upper"]
     if close < lower:
@@ -687,11 +785,108 @@ def _fd_trend_end(side: str, entry_interval: str, sigs: list[Signal]) -> tuple[s
     return "hold", v1["sig"], f"继续持有：{base}，收盘未{dirword}"
 
 
+def _fd_exit_cfg(ledger: "PaperLedger") -> tuple[float, int]:
+    """备用出场参数（config paper.four_door_exit，默认追踪 2.0×ATR / 高一级连续 unknown 3 根平）。"""
+    cfg = getattr(ledger, "cfg", None) or {}
+    fd_exit = (cfg.get("paper") or {}).get("four_door_exit") or {}
+    try:
+        mult = float(fd_exit.get("trailing_atr_mult", 2.0) or 2.0)
+    except (TypeError, ValueError):
+        mult = 2.0
+    try:
+        bars = int(fd_exit.get("no_channel_bars", 3) or 3)
+    except (TypeError, ValueError):
+        bars = 3
+    return (mult if mult > 0 else 2.0, bars if bars > 0 else 3)
+
+
+def _fd_backup_exit(
+    side: str,
+    entry_interval: str,
+    sigs: list[Signal],
+    existing: dict[str, Any],
+    trend_verdict: str,
+    *,
+    trailing_atr_mult: float = 2.0,
+    no_channel_bars: int = 3,
+) -> tuple[str, Signal | None, str]:
+    """四道门备用出场：只在 _fd_trend_end 非 exit 时触发。
+
+    (a) ATR 追踪止损：极值（多单持仓以来最高价 / 空单最低价）回撤
+        trailing_atr_mult × 入场时刻 ATR 即平。极值存持仓 fd_trail_extreme，
+        随持仓经 ledger.save() 整 dict 落盘，重启不丢。
+    (b) 高一级连续 unknown：_fd_trend_end 连续 no_channel_bars 根无法判断
+        （高一级无可用通道）即平。计数存持仓 fd_unknown_bars。
+    返回 (verdict, 用于记录的信号, 说明)，verdict: exit / hold。
+    无入场 ATR 时追踪止损跳过（不发明止损）。
+    """
+    if trend_verdict == "exit":
+        return "hold", None, "趋势结束已触发，备用出场不重复"
+    entry_sig: Signal | None = None
+    for s in sigs:
+        if str(s.interval) == str(entry_interval):
+            entry_sig = s
+            break
+    if entry_sig is None and sigs:
+        entry_sig = sigs[0]
+    if entry_sig is None:
+        return "hold", None, "无本轮信号，备用出场无法判断"
+
+    # (b) 高一级连续 unknown 计数
+    if trend_verdict == "unknown":
+        n = int(_num(existing.get("fd_unknown_bars"), 0) or 0) + 1
+        existing["fd_unknown_bars"] = n
+        if n >= no_channel_bars:
+            return (
+                "exit",
+                entry_sig,
+                f"备用出场：高一级连续 {n} 根无可用通道（unknown），按纪律平仓。纸面已平"
+                f"{'多' if side == 'long' else '空'}",
+            )
+    else:
+        if existing.get("fd_unknown_bars"):
+            existing["fd_unknown_bars"] = 0
+
+    # (a) ATR 追踪止损
+    atr = _num(existing.get("entry_atr"))
+    if atr is None or atr <= 0:
+        return "hold", entry_sig, "备用出场：无入场 ATR，追踪止损跳过"
+    ex = entry_sig.extras or {}
+    close = _num(ex.get("close"), _num(entry_sig.price))
+    high = _num(ex.get("high"), close)
+    low = _num(ex.get("low"), close)
+    entry_px = _num(existing.get("entry_price"))
+    if side == "long":
+        extreme = _num(existing.get("fd_trail_extreme"), entry_px)
+        extreme = max(extreme, high)
+        existing["fd_trail_extreme"] = extreme
+        stop = extreme - trailing_atr_mult * atr
+        if close <= stop:
+            return (
+                "exit",
+                entry_sig,
+                f"备用出场：ATR 追踪止损（极值 {extreme:.6g} 回撤 {trailing_atr_mult}×ATR 至 {stop:.6g}，收盘 {close:.6g} 跌破）。纸面已平多",
+            )
+    else:
+        extreme = _num(existing.get("fd_trail_extreme"), entry_px)
+        extreme = min(extreme, low)
+        existing["fd_trail_extreme"] = extreme
+        stop = extreme + trailing_atr_mult * atr
+        if close >= stop:
+            return (
+                "exit",
+                entry_sig,
+                f"备用出场：ATR 追踪止损（极值 {extreme:.6g} 回撤 {trailing_atr_mult}×ATR 至 {stop:.6g}，收盘 {close:.6g} 升破）。纸面已平空",
+            )
+    return "hold", entry_sig, "备用出场：未触发（追踪止损未破，高一级可判断）"
+
+
 def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decision]:
     """根据本轮已收盘合约结构信号给出纸面开平仓决定（不含 MACD/均线直接驱动）。"""
     near_k = float(getattr(ledger, "near_rail_atr", 0.4) or 0.4)
     allow_short = bool(ALLOW_REVERSE_SHORT)
     ledger.allow_reverse_short = allow_short
+    fd_trail_mult, fd_no_channel_bars = _fd_exit_cfg(ledger)
     # entry_mode four_door：跳过通道开仓；平仓/硬止损仍走本函数与 live hard stop
     four_door_mode = str(getattr(ledger, "entry_mode", "") or "").lower() == "four_door"
 
@@ -699,7 +894,7 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
     for sig in signals:
         if getattr(sig, "market", "") != SIM_MARKET:
             continue
-        # 2026-12-09：1 分钟不参与平仓判断。1m 已禁止开仓，但仍会用 1m 硬止损平掉其他周期的仓。
+        # 2026-12-09：1m 既不开仓也不参与平仓判断（含硬止损）。
         if str(getattr(sig, "interval", "") or "") == "1m":
             continue
         if sig.price is None or float(sig.price) <= 0:
@@ -752,7 +947,7 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
                                 "close_long",
                                 sig,
                                 float(stop_px or sig.price),
-                                f"硬止损：{st['name']}浮亏达半宽或入场价10%上限。纸面已平多",
+                                f"硬止损：{st['name']}浮亏达止损距离或入场价10%上限。纸面已平多",
                                 "卖出",
                                 fill_price=float(stop_px) if stop_px else None,
                             )
@@ -848,6 +1043,23 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
                             "卖出",
                         )
                     )
+                elif verdict != "exit":
+                    bverdict, bsig, bwhy = _fd_backup_exit(
+                        "long", entry_interval, sigs, existing, verdict,
+                        trailing_atr_mult=fd_trail_mult, no_channel_bars=fd_no_channel_bars,
+                    )
+                    if bverdict == "exit" and bsig is not None:
+                        fill = f"sim|close|{bsig.symbol}|{bsig.market}|{bsig.interval}|{bsig.bar_time}|fd_backup_exit"
+                        accept(
+                            Decision(
+                                fill,
+                                "close_long",
+                                bsig,
+                                float(bsig.price),
+                                f"{bwhy}",
+                                "卖出",
+                            )
+                        )
             continue
 
         # —— 已有空单：硬止损 → 向上真拐点；趋势空不贴边 scalp ——
@@ -876,7 +1088,7 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
                                 "close_short",
                                 sig,
                                 float(stop_px or sig.price),
-                                f"硬止损：{st['name']}空单浮亏达半宽或入场价10%上限。纸面已平空",
+                                f"硬止损：{st['name']}空单浮亏达止损距离或入场价10%上限。纸面已平空",
                                 "平空",
                                 fill_price=float(stop_px) if stop_px else None,
                             )
@@ -938,6 +1150,23 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
                             "平空",
                         )
                     )
+                elif verdict != "exit":
+                    bverdict, bsig, bwhy = _fd_backup_exit(
+                        "short", entry_interval, sigs, existing, verdict,
+                        trailing_atr_mult=fd_trail_mult, no_channel_bars=fd_no_channel_bars,
+                    )
+                    if bverdict == "exit" and bsig is not None:
+                        fill = f"sim|close_short|{bsig.symbol}|{bsig.market}|{bsig.interval}|{bsig.bar_time}|fd_backup_exit"
+                        accept(
+                            Decision(
+                                fill,
+                                "close_short",
+                                bsig,
+                                float(bsig.price),
+                                f"{bwhy}",
+                                "平空",
+                            )
+                        )
             continue
 
         # —— 空仓：趋势真拐点优先，其次震荡贴边 ——
@@ -1107,21 +1336,39 @@ def sim_snapshot_fields(ledger: "PaperLedger") -> dict[str, Any]:
     entry_mode = str(getattr(ledger, "entry_mode", "channel") or "channel")
     margin = getattr(ledger, "order_margin_usdt", None)
     lev = getattr(ledger, "leverage", None)
+    # 纸面单笔名义 vs 实盘单笔上限（永远并排显示 + 不一致警告）
+    cfg = getattr(ledger, "cfg", None) or {}
+    live_cap = float((cfg.get("autotrade") or {}).get("max_notional_usdt", 50) or 50)
+    paper_notional = float(margin or 0) * float(lev or 0) if margin is not None and lev else 0.0
+    aligned = bool((cfg.get("paper") or {}).get("align_with_live", False))
+    if aligned:
+        paper_vs_live = f"已按实盘对齐：{paper_notional:.0f}U = {live_cap:.0f}U"
+    elif paper_notional > 0 and live_cap > 0:
+        paper_vs_live = (
+            f"paper_notional {paper_notional:.0f}U vs live {live_cap:.0f}U，"
+            f"纸面是实盘的 {paper_notional / live_cap:.1f} 倍"
+        )
+    else:
+        paper_vs_live = ""
     if entry_mode == "four_door":
-        mode = "四道门：仅「可交易机会」开仓；机会靠近/有分歧/等与1m不开；沿用半宽硬止损（有区宽时）"
+        mode = "四道门：仅「可交易机会」开仓；机会靠近/有分歧/等与1m不开；沿用新版硬止损 max(区宽半宽, 1×ATR)（有区宽时）"
         note = (
             f"纸面/非实盘；合约；下单口径保证金{margin}U×{lev}倍→名义{float(margin or 0)*float(lev or 0):.0f}U；"
             "开启时已挂机会不追开；同标的同周期同方向不重复；含VIP0 taker/滑点/资金费。"
         )
     else:
-        mode = "结构行情：震荡贴边均值回归 / 趋势只做顺势真拐点（下降通道不开多、上升通道不开空）；MACD背离仅过滤；半宽硬止损≤10%"
-        note = "只做合约；贴轨须现价仍有效；半宽硬止损按实时浮亏（最多亏入场价10%；不用24h/入场前影线假平）；含VIP0 taker/滑点/资金费。非实盘。"
+        mode = "结构行情：震荡贴边均值回归 / 趋势只做顺势真拐点（下降通道不开多、上升通道不开空）；MACD背离仅过滤；新版硬止损 max(区宽半宽, 1×ATR)≤10%"
+        note = "只做合约；贴轨须现价仍有效；新版硬止损按实时浮亏（最多亏入场价10%；不用24h/入场前影线假平）；含VIP0 taker/滑点/资金费。非实盘。"
     return {
         "running": bool(getattr(ledger, "sim_running", False)),
         "mode": mode,
         "entry_mode": entry_mode,
         "order_margin_usdt": margin,
         "leverage": lev,
+        "paper_notional_usdt": paper_notional,
+        "live_max_notional_usdt": live_cap,
+        "align_with_live": aligned,
+        "paper_vs_live": paper_vs_live,
         "allow_reverse_short": bool(ALLOW_REVERSE_SHORT),
         "started_at": getattr(ledger, "sim_started_at", None),
         "four_door_baseline_at": getattr(ledger, "four_door_baseline_at", None),

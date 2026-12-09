@@ -17,9 +17,11 @@ R_MULT = 1.5
 
 # 暂时只开放四项（店小二 t1879u）；其余仍留在 STRATEGIES 里，enabled=False 即可再打开。
 ACTIVE_STRATEGY_IDS = ("channel_local", "macd_cross", "ema_cross", "ema120_daily")
-# 2026-12-08 店小二：MACD / 均线交叉 / 日EMA120 只做对照与质量参考，不单独定买卖方向。
-REFERENCE_STRATEGY_IDS = ("macd_cross", "ema_cross", "ema120_daily")
-DIRECTION_STRATEGY_IDS = ("channel_local",)
+# 2026-12-09：EMA9/26 交叉升为第二方向投票者（带 EMA200 趋势过滤；
+# 没选 MACD——假信号多，也没选高一级通道方向——共振判定只拿到本周期一张图）。
+# MACD / 日EMA120 仍只做对照与质量参考，不单独定买卖方向。
+REFERENCE_STRATEGY_IDS = ("macd_cross", "ema120_daily")
+DIRECTION_STRATEGY_IDS = ("channel_local", "ema_cross")
 
 # 均线交叉专用周期（GMGN 常用 9/26）。不要改 indicators.ema_period / ema50_period
 # 或这里的 ema(close, 20/50)：那些是通道过滤「收盘站上 EMA20」和默认图线 EMA20/50 用的。
@@ -38,10 +40,10 @@ STRATEGIES: list[dict[str, Any]] = [
     {
         "id": "ema_cross",
         "name": "EMA9/26 交叉",
-        "short": "均线交叉·对照",
+        "short": "均线交叉",
         "source": "经典均线交叉（StockCharts Moving Average Crossovers）；快线 EMA9、慢线 EMA26（与 GMGN 默认一致），并用 EMA200 作对照过滤。",
-        "summary": "只作对照与质量参考：画出 EMA9/26/200 与交叉位置。交叉不再单独标买卖方向，也不参与定方向的共振投票。",
-        "risk": "对照用。不作为独立开平仓信号。",
+        "summary": "第二方向投票者：EMA9 上穿 EMA26 且价格在 EMA200 之上为多，反之为做空；与本机通道/箱体同向才算多策略共振。",
+        "risk": "方向票之一；止损看近 10 根摆动，止盈 1.5R。",
     },
     {
         "id": "macd_cross",
@@ -550,8 +552,9 @@ def _ensure_closed(df: pd.DataFrame, chart: dict[str, Any]) -> pd.DataFrame:
 def evaluate_confluence(chart: dict[str, Any] | None = None, *, df: pd.DataFrame | None = None) -> dict[str, Any]:
     """同一标的、同一周期上，定方向策略同向才算「多策略共振」。
 
-    2026-12-08：MACD / 均线交叉 / 日EMA120 只作对照与质量参考，不入方向票。
-    同向票数必须多于反向票数；当前定方向仅通道/箱体时，指标无法单独喊共振。
+    2026-12-09：MACD / 日EMA120 只作对照与质量参考，不入方向票。
+    定方向策略为本机通道/箱体 + EMA9/26 交叉（带 EMA200 过滤）。
+    同向票数必须多于反向票数。
     """
     data = dict(chart or {})
     if df is None:
@@ -579,7 +582,7 @@ def _confluence_from_events(
     cutoff = last_t - (step or 0) * lookback if last_t and step else 0
     votes: list[dict[str, Any]] = []
     quality: list[dict[str, Any]] = []
-    # 定方向只认通道/箱体；MACD / 均线交叉 / 日EMA120 只进质量对照，不入方向票。
+    # 定方向只认通道/箱体 + EMA9/26 交叉；MACD / 日EMA120 只进质量对照，不入方向票。
     events_map = {sid: evs for sid, evs in (events_map or {}).items() if sid in ACTIVE_STRATEGY_IDS}
     meta_by_id = {s["id"]: s for s in enabled_strategies()}
     for sid in events_map.keys():

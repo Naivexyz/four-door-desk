@@ -799,6 +799,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Cannot find config: {cfg_path}", file=sys.stderr)
         return 2
     cfg = load_config(cfg_path)
+    # 2026-12-09：四道门 ATR 倍数走 config opportunity.atr_mults
+    try:
+        from .opportunity import apply_config as _apply_opp_cfg
+
+        _apply_opp_cfg(cfg)
+    except Exception:
+        pass
     panel_cfg = cfg.get("panel") or {}
     host = str(panel_cfg.get("host", "127.0.0.1"))
     preferred = int(panel_cfg.get("port", 8765))

@@ -117,9 +117,24 @@ paper:
   entry_mode: four_door
   # 每笔 500U 保证金 × 3 倍杠杆 → 名义 1500 USDT；开仓占用按保证金算（可用保证金 = 权益 − Σ开仓名义/杠杆），3 倍时总名义上限 ≈ 权益×3
   order_margin_usdt: 500
+  # 2026-12-09：杠杆改成配置项（默认 3，可改 5/10，改配置即生效，不用改代码）
   leverage: 3
   initial_cash: 10000
   currency: USDT
+  # 2026-12-09：仓位上限（用户定，满杠杆）——未填则按公式推导：
+  #   max_concurrent_positions = 本金 / 单笔保证金（1 万 / 500 = 20 仓）
+  #   max_total_notional_usdt = 仓数 × 单笔保证金 × paper.leverage
+  #   （3X 时 20×500×3 = 30000U；改 5X 自动变 50000U，10X 变 100000U）
+  # 显式填值可覆盖推导（只允许填更紧的数）。20 仓满杠杆时保证金占满本金，缓冲为零。
+  # max_concurrent_positions: 20
+  # max_total_notional_usdt: 30000
+  # 2026-12-09：默认 false，不静默改变正在跑的纸面规模（仍是 500U×3 倍）；
+  # true 时单笔保证金改写为实盘上限/杠杆（50U/3 ≈ 16.67U）。
+  align_with_live: false
+  # 2026-12-09：四道门备用出场——ATR 追踪止损倍数 / 高一级连续 unknown 多少根平
+  four_door_exit:
+    trailing_atr_mult: 2.0
+    no_channel_bars: 3
   # 无固定保证金配置时回退：新开仓名义 = min(账户权益 × 本比例, 可用现金)
   trade_fraction: 0.05
   ledger_path: var/paper_ledger.json
@@ -142,6 +157,8 @@ autotrade:
   activity_path: var/activity.jsonl
   trade_fraction: 0.05          # 单笔不超过当时可用资金的 5%
   max_notional_usdt: 50         # 同时不超过 50 USDT 名义
+  # 2026-12-09：实盘杠杆（默认 3，可改 5/10；align_with_live 对齐时单笔保证金 = 上限/此杠杆）
+  leverage: 3
   min_notional_usdt: 11         # 低于此名义则跳过（略高于常见 10 USDT 下限）
   order_type: MARKET
   use_testnet: false
@@ -213,3 +230,26 @@ oi_watch:
 
 notify:
   enabled: true
+
+# 2026-12-09：四道门信号检测的 ATR 倍数（全部 = 改动前字面值，仅挪进配置，未改数值）
+opportunity:
+  atr_mults:
+    fake_break: 0.02
+    near_level: 0.05
+    retest_tolerance: 0.1
+    far_from_level: 0.25
+    pivot_near: 0.35
+    pivot_below: 0.15
+    fake_break_geom: 0.05
+
+# 2026-12-09：标的宇宙每周刷新（scripts/refresh_universe.py）
+universe_filters:
+  min_quote_volume_usdt: 1000000
+  top_n_crypto: 30
+  top_n_tradfi: 30
+  pinned:
+    - SOXL
+    - XAU
+    - SNDK
+    - SKHYNIX
+    - SKHY

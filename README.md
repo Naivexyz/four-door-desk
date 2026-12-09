@@ -64,6 +64,54 @@ var/               运行时数据目录（密钥、纸面账本、缓存、日�
 - 悬停提示里会注明两套信号方向是否不一致；两套逻辑并存，互不覆盖。
 - 右侧有「四道门机会」工作列表，下方有四道门完整列表。
 
+## 2026-12-09 优化记录
+
+7 项优化（2026-12-09 重做并验证通过，commit 见 git log）。默认口径：纸面 500U 保证金 ×3 倍杠杆 → 单笔名义 1500U，本金 1 万 U，只做合约；自动交易默认关闭。
+
+### 1. 回测框架（新增）
+
+- 新增 `src/backtest.py`（`python3 -m src.backtest --symbols BTCUSDT,ETHUSDT,SOLUSDT --intervals 1h,4h --limit 500 --cash 10000`）、`var/backtest_report.md`、`var/backtest_trades_<日期>.csv`、K 线缓存 `data/klines/`。
+- 口径：逐根已收盘 K 重放 `evaluate_chart`，status=可交易机会才开仓，成交价=信号根收盘价，同标的同时最多一仓；出场 = 新版硬止损 max(区宽半宽, 1×ATR，封顶入场价 10%，日内高低刺穿触发）+ 完整复用 `_fd_trend_end` + 备用出场 `_fd_backup_exit`；费用 taker 0.05%/边 + 滑点 5bps/边 + 资金费 0.01%/8h（有符号，多付空收）；仓位 500U×3 倍、本金 1 万 U；每系列预热 200 根后重放。
+- 本轮实测（BTC/ETH/SOL × 1h/4h 各 500 根）：**46 笔已平（另 2 笔持有），胜率 6.5%，平均 R -0.40，总净盈亏 -400.69 USDT，最大回撤 534.55 USDT，期末权益 9588.36 USDT**；出场：硬止损 31 笔（-734.09U，0 胜）、ATR 追踪止损 5 笔（+397.43U，2 胜，平均 R 3.67）、趋势结束 10 笔（-64.03U）。**策略仍未验证有效，不要据此实盘。**
+- 与上一轮（28 笔已平、胜率 14.3%、总净盈亏 -26.90 USDT）有偏差：上一轮的回放口径（预热根数、硬止损触发方式等）没有留档，本轮按上述口径如实重跑，数字以本轮报告与 CSV 为准。
+- 数据限制：本机 fapi 与 api.binance.com 均 451，唯一可用源是 data-api.binance.vision 现货归档，回测用现货 K 线作永续价格代理，资金费按默认费率计提、未用真实费率。ATR 来源差异未消除：回测用 opportunity._atr（截尾均值）算入场 ATR，纸面信号用信号 extras["atr"]。
+
+### 2. 多策略共振死代码
+
+- `src/strategies.py`：EMA9/26 交叉升为第二方向投票者（带 EMA200 趋势过滤；没选 MACD——假信号多，也没选高一级通道方向——共振判定只拿到本周期一张图）。`DIRECTION_STRATEGY_IDS = ("channel_local", "ema_cross")`，`REFERENCE_STRATEGY_IDS` 只剩 `("macd_cross", "ema120_daily")`；`evaluate_confluence` 返回结构不变，共振仍要求同向票 ≥2 且多于反向票。
+
+### 3. 止损太紧
+
+- `src/paper_sim.py`：止损距离 = max(区宽半宽, 1×ATR)，`STOP_ATR_MULT = 1.0`，10% 封顶保留；`_stop_level`/`_hard_stop_hit` 加 `atr=None` 参数（无 ATR 回退旧口径）。`src/ledger.py` 实时硬止损 `_stop_price`/`check_hard_stops_live` 对齐同一公式（注释指向 `paper_sim._stop_distance` 为 canonical 定义，ledger 不反向 import 该函数）。
+- ATR 穿透链：`collect_four_door_tradeables` 现算 entry_atr → `plan_four_door` 写信号 extras → 持仓 `entry_atr`（经 `_stamp_entry` 落盘）。如实说明：这是入场时刻 ATR，不是当前 ATR（实时轮询无 K 线可算当前 ATR）；改动前已开的老仓无 entry_atr，回退仅区宽半宽。
+- 账本核对已完成（用户 Windows 电脑上的 `var/paper_ledger.json`，快照 2026-12-09 08:14，模拟自 2026-12-08 20:05 运行约 12 小时）：已平仓 122 笔，胜 4 负 118（胜率 3.3%），合计 -789.83 USDT；硬止损平仓 46 笔，占已平仓 37.7%（合计 -335.39 USDT，平均 -7.29 USDT/笔，最亏一笔 STRK 1h -25.12 USDT）；持仓中位仅 8.3 分钟，71% 不到 15 分钟、85% 不到 30 分钟。数据支持"旧口径（仅区宽半宽）止损偏紧"。但同时必须如实写：**非硬止损平仓 76 笔也亏了 -454.44 USDT，总胜率仅 3.3%，只放宽止损救不回策略**，回测的负结论（46 笔、-400.69 USDT）与实盘行为一致。不要把账本数字读成"放宽止损后就能赚钱"的证据。另：权益快照时 9,968.64 USDT（最大回撤 3.35%，手续费 178.62 USDT）；cash 字段 -15,586.67 USDT 是记账口径（开仓按全额名义扣现金），权益为准；在手 17 仓、保证金 8,497.85 USDT、名义约 24,813 USDT（未超 30,000U 容量）；跳过记录 1103 条（占 79%），多为名义低于 5 USDT 下限或现金/保证金不足。
+
+### 4. 仓位上限（杠杆可配，由杠杆推导）
+
+- 杠杆改成配置项，不写死 3X：`paper.leverage`（默认 3，纸面用）与 `autotrade.leverage`（默认 3，实盘用），可改 5/10，改配置即生效，不用改代码。
+- 上限由杠杆推导（`src/paper_sim.py:_fd_position_caps`）：`max_concurrent_positions` 默认 = 本金 / 单笔保证金（1 万 / 500 = 20 仓）；`max_total_notional_usdt` 默认 = 仓数 × 单笔保证金 × `paper.leverage`（3X 时 20×500×3 = 30000U；改 5X 自动变 50000U，10X 变 100000U）。config 里这两个键未填则按公式推导，用户也可以显式填一个更紧的数覆盖。
+- `plan_four_door` 按 `_fd_row_rank` 排序只开最好的（质量备注数 ↓、门 4 命中形态数 ↓、标的/周期/bar_time/方向 ↑）；被上限拦下的机会不生成 Decision、不写流水、不贴"现金不足/保证金不足"标签（那两个文案会把信号 K 永久作废；上限拦下只是本轮不开）。
+- 风险提示（用户已知）：20 仓满杠杆时保证金占满本金，缓冲为零，新信号仍可能被保证金卡住。
+
+### 5. 出场死拿（备用出场）
+
+- 新增 `_fd_backup_exit`，只在 `_fd_trend_end` 非 exit 时触发：(a) ATR 追踪止损默认 2.0 倍（极值存持仓 `fd_trail_extreme`）；(b) 高一级连续 unknown 默认 3 根平（`fd_unknown_bars` 计数）。字段随持仓经 `ledger.save()` 整 dict 落盘，重启不丢（冒烟测试已验证 save/load roundtrip）。config 键：`paper.four_door_exit.trailing_atr_mult: 2.0`、`no_channel_bars: 3`。
+- 根因 bug 已修：`_fd_tf_view` 以前只选"包含收盘价"的通道，where 恒为 inside，`_fd_trend_end` 的 exit/conflict 实际不可达；现改为都不含收盘时取主通道（无主通道取离收盘最近的次级通道）比出 below/above。冒烟测试验证：4h 跌破下轨 → exit，4h 跌破 + 1d 未跌破 → conflict，轨内 → hold。
+
+### 6. 纸面实盘仓位差
+
+- `config.yaml` 加 `paper.align_with_live: false`（默认不变，未静默改变正在跑的纸面规模，仍是 500U×3 倍）。`src/ledger.py`：align=true 时单笔保证金改写为 `autotrade.max_notional_usdt / autotrade.leverage`（默认 50U/3 ≈ 16.67U；实盘杠杆改 5X 则为 10U）。
+- `sim_snapshot_fields` 永远并排显示纸面单笔名义 vs 实盘上限 + 不一致警告（默认"paper_notional 1500U vs live 50U，纸面是实盘的 30.0 倍"；align=true 时"已按实盘对齐：50U = 50U"；杠杆倍数取配置值，不写死）。
+
+### 7. 小修
+
+- (a) `config.yaml` 新增 `opportunity.atr_mults`：fake_break 0.02、near_level 0.05、retest_tolerance 0.1、far_from_level 0.25、pivot_near 0.35、pivot_below 0.15、fake_break_geom 0.05（全部 = 改动前字面值）；`src/opportunity.py` 新增 `ATR_MULTS_DEFAULT`/`_atr_mults()`/`set_atr_mults()`/`apply_config()`，`_detect_2b`/`_detect_sb`/`_detect_bpb`/`_detect_isolated_pivot_twice`/`_detect_2b_geometry` 全部改走 config（`server.py`/`main.py` 启动时调 `apply_config`）。未动：door_level 的 half = min(0.35*atr, 0.015*price)、海龟汤与斐波那契二次测试。
+- (b) `REPORT_AT` 写死值只保留作回退；`_apply_signals_unlocked` 每轮扫描把 `sim_report_at` 写成当下时间（Asia/Shanghai）。
+- (c) `plan()` 旧注释修正为"1m 既不开仓也不参与平仓判断（含硬止损）"。
+- (d) 新增 `scripts/refresh_universe.py`；`config.yaml` 新增 `universe_filters`（min_quote_volume_usdt: 1000000、top_n_crypto: 30、top_n_tradfi: 30、pinned: SOXL/XAU/SNDK/SKHYNIX/SKHY）。默认 dry-run 只打印；`--write` 写前备份 `config.yaml.bak.时间戳`，只手术替换 `universe:` 段。网络：先试 api.binance.com（451）自动 fallback 到 data-api.binance.vision（实测 200）；合约 fapi 本机 451，tradfi 段原样保留并警告；新标的 markets 只写 `[spot]`（合约市场待核实，不写假数据）。2026-12-09 dry-run 实测：crypto 30→30（新增 10、移出 10），代币化 TradFi（NVDAB/SOXLB 等）与稳定币（另含实测 ≈$1 的 RLUSD/RWUSD/U）及黄金代币（XAUT/PAXG，与 tradfi XAU 重复）均已排除；`--write` 已在副本上验证通过（备份生成、仅 universe 段被替换、YAML 仍可解析）。
+
+验证：`python3 tests/test_paper_sim_smoke.py` 12 passed, 0 failed；`import src.paper_sim, src.ledger, src.opportunity, src.backtest, src.strategies` 全过；回测重跑数字与报告文件、CSV 逐笔清单一致；`scripts/refresh_universe.py --dry-run` 能正常输出。每周刷新用法：`python3 scripts/refresh_universe.py --dry-run` 先看，确认后再加 `--write`。
+
 ## 本机数据
 
 密钥保存在本机 `var/secrets.yaml`，由面板「API / 自动交易」写入，不在仓库中。纸面账本 `var/paper_ledger.json`、K 线离线缓存 `var/kline_seed/`、日志等运行时文件同样只在本机生成。

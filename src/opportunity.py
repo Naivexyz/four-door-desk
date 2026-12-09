@@ -165,6 +165,44 @@ SWING_N = 3
 LOOKBACK = 150
 LOOKBACK_STRUCT = 250
 
+# 2026-12-09：四道门信号检测的 ATR 倍数（全部 = 改动前字面值，仅挪进配置，未改数值）。
+# door_level 的 half = min(0.35*atr, 0.015*price)、海龟汤与斐波那契二次测试未动，不走这里。
+ATR_MULTS_DEFAULT: dict[str, float] = {
+    "fake_break": 0.02,
+    "near_level": 0.05,
+    "retest_tolerance": 0.1,
+    "far_from_level": 0.25,
+    "pivot_near": 0.35,
+    "pivot_below": 0.15,
+    "fake_break_geom": 0.05,
+}
+_ATR_MULTS: dict[str, float] = dict(ATR_MULTS_DEFAULT)
+
+
+def _atr_mults() -> dict[str, float]:
+    """当前生效的 ATR 倍数（默认 = ATR_MULTS_DEFAULT；set_atr_mults 可覆盖）。"""
+    return dict(_ATR_MULTS)
+
+
+def set_atr_mults(mapping: dict[str, float] | None) -> None:
+    """用 config opportunity.atr_mults 覆盖倍数；未知键忽略，非法值跳过。"""
+    if not mapping:
+        return
+    for k, v in mapping.items():
+        if k not in ATR_MULTS_DEFAULT:
+            continue
+        try:
+            _ATR_MULTS[k] = float(v)
+        except (TypeError, ValueError):
+            continue
+
+
+def apply_config(cfg: dict | None) -> None:
+    """从 config.yaml 读 opportunity.atr_mults（扫描启动时调一次）。"""
+    if not cfg:
+        return
+    set_atr_mults((cfg.get("opportunity") or {}).get("atr_mults"))
+
 
 def _closed_candles(chart: dict[str, Any]) -> list[dict[str, float]]:
     bars = list(chart.get("candles") or [])
@@ -676,24 +714,25 @@ def _detect_2b(bars: list[dict[str, float]], trend_side: str | None, zone: dict[
     """2B：关键位附近假破后再向顺势方向突破。刚到关键位不算。"""
     if trend_side not in ("long", "short") or not zone or len(bars) < 6 or atr <= 0:
         return None
+    m = _atr_mults()
     z_lo, z_hi = float(zone["low"]), float(zone["high"])
     win = bars[-10:]
     if trend_side == "long":
         # 假破：某根 low < z_lo，且收盘回到区内/之上；之后再向上突破假破那根的高点
         for i in range(len(win) - 2):
             b = win[i]
-            if b["low"] < z_lo - 0.02 * atr and b["close"] >= z_lo:
+            if b["low"] < z_lo - m["fake_break"] * atr and b["close"] >= z_lo:
                 # 后续突破
                 for j in range(i + 1, len(win)):
                     c = win[j]
                     if c["close"] > b["high"] and c["close"] > z_hi * 0.999 and j >= len(win) - 2:
-                        if abs(bars[-1]["close"] - z_lo) < 0.05 * atr and bars[-1]["low"] >= z_lo:
+                        if abs(bars[-1]["close"] - z_lo) < m["near_level"] * atr and bars[-1]["low"] >= z_lo:
                             continue  # 刚到关键位
                         return {"name": "2B假破后向上突破", "side": "long"}
     else:
         for i in range(len(win) - 2):
             b = win[i]
-            if b["high"] > z_hi + 0.02 * atr and b["close"] <= z_hi:
+            if b["high"] > z_hi + m["fake_break"] * atr and b["close"] <= z_hi:
                 for j in range(i + 1, len(win)):
                     c = win[j]
                     if c["close"] < b["low"] and c["close"] < z_lo * 1.001 and j >= len(win) - 2:
@@ -778,17 +817,18 @@ def _detect_sb(bars: list[dict[str, float]], trend_side: str | None, zone: dict[
     """SB：逆势力量两次突破失败；第二次失败 + 确认K（高2有效）。"""
     if trend_side not in ("long", "short") or not zone or len(bars) < 10 or atr <= 0:
         return None
+    m = _atr_mults()
     z_lo, z_hi = float(zone["low"]), float(zone["high"])
     win = bars[-16:]
     fails: list[int] = []
     if trend_side == "long":
         # 空头两次向下刺破支撑失败（刺破后收回）
         for i, b in enumerate(win[:-1]):
-            if b["low"] < z_lo - 0.02 * atr and b["close"] > z_lo:
+            if b["low"] < z_lo - m["fake_break"] * atr and b["close"] > z_lo:
                 fails.append(i)
     else:
         for i, b in enumerate(win[:-1]):
-            if b["high"] > z_hi + 0.02 * atr and b["close"] < z_hi:
+            if b["high"] > z_hi + m["fake_break"] * atr and b["close"] < z_hi:
                 fails.append(i)
     if len(fails) < 2:
         return None
@@ -807,6 +847,7 @@ def _detect_bpb(bars: list[dict[str, float]], trend_side: str | None, zone: dict
     """YTC-BPB：真突破后回踩不破 + 看涨信号K；突破当下不追。"""
     if trend_side != "long" or not zone or len(bars) < 12 or atr <= 0:
         return None
+    m = _atr_mults()
     if not any("支阻互换" in n or "突破后" in n for n in zone.get("names") or []):
         if not any("箱体" in n or "水平" in n or "通道上轨" in n for n in zone.get("names") or []):
             return None
@@ -816,7 +857,7 @@ def _detect_bpb(bars: list[dict[str, float]], trend_side: str | None, zone: dict
     broke = False
     break_i = None
     for i, b in enumerate(work[:-2]):
-        if b["close"] > lvl + 0.05 * atr:
+        if b["close"] > lvl + m["near_level"] * atr:
             if any(x["close"] < lvl for x in work[max(0, i - 8) : i]):
                 broke = True
                 break_i = i
@@ -828,12 +869,12 @@ def _detect_bpb(bars: list[dict[str, float]], trend_side: str | None, zone: dict
         return None
     retest = False
     for b in after[:-1]:
-        if b["low"] <= z_hi + 0.1 * atr and b["close"] >= lvl - 0.05 * atr:
+        if b["low"] <= z_hi + m["retest_tolerance"] * atr and b["close"] >= lvl - m["near_level"] * atr:
             retest = True
     if not retest:
         return None
     last = bars[-1]
-    if last["low"] > z_hi + 0.25 * atr and last["close"] > lvl + 1.2 * atr:
+    if last["low"] > z_hi + m["far_from_level"] * atr and last["close"] > lvl + 1.2 * atr:
         return None
     classics = [p for p in _classic_patterns(bars) if p["side"] == "long"]
     if classics or _bullish_bar(last):
@@ -854,6 +895,7 @@ def _detect_isolated_pivot_twice(bars: list[dict[str, float]], trend_side: str |
     """孤立支点两次不破（多）：3根K孤立低点；第一次下破失败；第二次回到该低点未跌破 + 看涨K。"""
     if trend_side != "long" or len(bars) < 12 or atr <= 0:
         return None
+    m = _atr_mults()
     work = bars[-LOOKBACK:]
     pivots = []
     for i in range(1, len(work) - 1):
@@ -870,7 +912,7 @@ def _detect_isolated_pivot_twice(bars: list[dict[str, float]], trend_side: str |
         # 第一次下破失败：刺破后收复
         first_fail = None
         for k, b in enumerate(later[:-2]):
-            if b["low"] < lv - 0.02 * atr and b["close"] > lv:
+            if b["low"] < lv - m["fake_break"] * atr and b["close"] > lv:
                 first_fail = k
                 break
         if first_fail is None:
@@ -879,8 +921,8 @@ def _detect_isolated_pivot_twice(bars: list[dict[str, float]], trend_side: str |
         second_ok = False
         for k in range(first_fail + 1, len(later) - 1):
             b = later[k]
-            near = b["low"] <= lv + 0.35 * atr
-            not_broken = b["close"] >= lv - 0.02 * atr and b["low"] >= lv - 0.15 * atr
+            near = b["low"] <= lv + m["pivot_near"] * atr
+            not_broken = b["close"] >= lv - m["fake_break"] * atr and b["low"] >= lv - m["pivot_below"] * atr
             if near and not_broken and k >= len(later) - 4:
                 second_ok = True
                 break
@@ -1747,6 +1789,7 @@ def _detect_2b_geometry(bars: list[dict[str, float]], atr: float) -> dict[str, A
     """第74条2B几何补全。"""
     if len(bars) < 8 or atr <= 0:
         return None
+    m = _atr_mults()
     work = bars[-12:]
     # bottom 2B: pierce below prior swing low then reclaim and break the high that created that low
     highs, lows = _swings(work, 2)
@@ -1754,7 +1797,7 @@ def _detect_2b_geometry(bars: list[dict[str, float]], atr: float) -> dict[str, A
         li, lv = lows[-1]
         # fake break after
         for j in range(li + 1, len(work)):
-            if float(work[j]["low"]) < lv - 0.05 * atr:
+            if float(work[j]["low"]) < lv - m["fake_break_geom"] * atr:
                 # reclaim
                 if float(work[-1]["close"]) > lv:
                     creators = [hv for hi, hv in highs if hi < li]
@@ -1764,7 +1807,7 @@ def _detect_2b_geometry(bars: list[dict[str, float]], atr: float) -> dict[str, A
     if highs:
         hi, hv = highs[-1]
         for j in range(hi + 1, len(work)):
-            if float(work[j]["high"]) > hv + 0.05 * atr:
+            if float(work[j]["high"]) > hv + m["fake_break_geom"] * atr:
                 if float(work[-1]["close"]) < hv:
                     creators = [lv for li, lv in lows if li < hi]
                     if creators and float(work[-1]["close"]) < creators[-1]:
