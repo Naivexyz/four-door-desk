@@ -393,7 +393,7 @@ def _four_door_fill_key(side: str, symbol: str, market: str, interval: str, bar_
 
 
 def collect_four_door_tradeables(charts: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """从本轮扫描 charts 评估四道门，只返回 status=可交易机会 的行（1m 已被机会层降级）。
+    """从本轮扫描 charts 评估四道门，只返回 status=可交易机会 的行（1m/5m 已被机会层降级）。
 
     每行附 entry_atr：信号根的 ATR（opportunity._atr 截尾均值），供硬止损
     max(区宽半宽, 1×ATR) 与备用出场 ATR 追踪止损使用。这是入场时刻 ATR，
@@ -1351,7 +1351,7 @@ def sim_snapshot_fields(ledger: "PaperLedger") -> dict[str, Any]:
     else:
         paper_vs_live = ""
     if entry_mode == "four_door":
-        mode = "四道门：仅「可交易机会」开仓；机会靠近/有分歧/等与1m不开；沿用新版硬止损 max(区宽半宽, 1×ATR)（有区宽时）"
+        mode = "四道门：仅「可交易机会」开仓；机会靠近/有分歧/等与1m/5m不开；沿用新版硬止损 max(区宽半宽, 1×ATR)（有区宽时）"
         note = (
             f"纸面/非实盘；合约；下单口径保证金{margin}U×{lev}倍→名义{float(margin or 0)*float(lev or 0):.0f}U；"
             "开启时已挂机会不追开；同标的同周期同方向不重复；含VIP0 taker/滑点/资金费。"

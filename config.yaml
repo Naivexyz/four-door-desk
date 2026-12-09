@@ -100,7 +100,9 @@ refresh_seconds: 60   # 后台扫描周期；最新价与未收盘 K 由 WebSock
 scan:
   workers: 6
   # 短线机会层：仅合约扫 1m/5m，避免现货×短周期把公开接口打满（2026-12-08）
-  scalp_intervals: [1m, 5m]
+  # 2026-12-09 停用：纸面账本显示 5m 为最大亏损周期（113 笔 -500.89 USDT）、
+  # 1m 上的 40 笔平仓 0 胜；短线层信号生成与开仓全部停掉，只留 15m 及以上。
+  scalp_intervals: []
   scalp_markets: [futures_um]
   scalp_kline_limit: 300
 

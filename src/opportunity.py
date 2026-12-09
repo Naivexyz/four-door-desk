@@ -3701,7 +3701,7 @@ def door_signal(
         uniq.append(p)
     pats = uniq
 
-    # 第十批：入场K确认（展示；不单独改 found）
+    # 第十批：入场K确认（2026-12-09 起为硬门槛：未确认不算 found，只展示、不开仓）
     ek = _entry_k_confirm(bars, trend_side)
     if ek:
         res.setdefault("quality_notes", []).append(ek)
@@ -3734,12 +3734,17 @@ def door_signal(
                 return res
         else:
             aligned_use = aligned
+        if ek and not ek.get("ok"):
+            # 2026-12-09：入场K须收盘确认（收盘突破信号K极值）才算信号成立；
+            # 未确认时只展示、不开仓——此前“信号K·待确认”仍可交易，账本显示此类入场持续亏损。
+            res["found"] = False
+            res["detail"] = "入场K未确认，保持等：" + ek["text"]
+            res["signal_tags"] = [p["name"] for p in aligned_use]
+            return res
         res["found"] = True
         res["detail"] = "区内顺势信号：" + "、".join(p["name"] for p in aligned_use)
         res["signal_tags"] = [p["name"] for p in aligned_use]
-        if ek and not ek.get("ok"):
-            res["detail"] += "；" + ek["text"]
-        elif ek and ek.get("ok"):
+        if ek:
             res["detail"] += "；" + ek["text"]
     elif against:
         res["detail"] = "区内只有逆势信号：" + "、".join(p["name"] for p in against) + "（更高层趋势优先，不算）"
@@ -3899,9 +3904,10 @@ def evaluate_chart(chart: dict[str, Any], style: str) -> dict[str, Any] | None:
     else:
         status = "机会靠近"
 
-    # 1m 为界面仅看图周期：噪声大（回放中 1m 空单显著拖累），不标「可交易机会」。
-    # 5m 同属 VIEW_ONLY，但本窗口 5m 多单样本尚可且盈利，暂不一并降级，避免过度拟合。
-    if iv == "1m" and status == "可交易机会":
+    # 1m/5m 仅看图，不标「可交易机会」（2026-12-09 起含 5m）：
+    # 1m 噪声大（回放中 1m 空单显著拖累）；5m 在 2026-12-09 纸面账本中为最大亏损周期
+    #（113 笔 -500.89 USDT），此前“5m 多单样本尚可且盈利”的判断已不成立。
+    if iv in ("1m", "5m") and status == "可交易机会":
         status = "机会靠近"
 
     if status == "等":
@@ -3914,8 +3920,8 @@ def evaluate_chart(chart: dict[str, Any], style: str) -> dict[str, Any] | None:
     elif status == "有分歧":
         why = "；".join(" vs ".join(c["sources"]) for c in conflicts)
     elif status == "机会靠近":
-        if iv == "1m" and d4.get("found"):
-            why = "1m仅看图：区内已有信号，但不标可交易机会"
+        if iv in ("1m", "5m") and d4.get("found"):
+            why = f"{iv}仅看图：区内已有信号，但不标可交易机会"
         else:
             why = "已进入顺势关键区，等入场信号"
     else:
