@@ -425,7 +425,14 @@
       <label>单笔最小名义（USDT）
         <input type="number" id="inpMin" min="0" step="1" />
       </label>
+      <label>纸面杠杆（倍）
+        <input type="number" id="inpPaperLev" min="1" max="10" step="1" />
+      </label>
+      <label>实盘杠杆（倍）
+        <input type="number" id="inpLiveLev" min="1" max="10" step="1" />
+      </label>
     </div>
+    <p class="settings-msg">杠杆仅对新开仓生效，在手仓保持进场杠杆；名义上限随杠杆自动推导。</p>
     <div class="drawer-actions">
       <button type="button" id="btnTest">测试连接</button>
       <button type="button" id="btnSaveSettings">保存</button>

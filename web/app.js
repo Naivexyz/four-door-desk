@@ -2525,6 +2525,8 @@
     $("inpFrac").value = at.trade_fraction;
     $("inpMax").value = at.max_notional_usdt;
     $("inpMin").value = at.min_notional_usdt;
+    if (at.paper_leverage != null && at.paper_leverage !== "") $("inpPaperLev").value = at.paper_leverage;
+    if (at.autotrade_leverage != null && at.autotrade_leverage !== "") $("inpLiveLev").value = at.autotrade_leverage;
   }
 
   function openSettings() {
@@ -3225,6 +3227,11 @@
   $("inpSecret").addEventListener("input", () => { $("inpSecret").dataset.dirty = "1"; });
 
   function settingsPayload() {
+    const clampLev = (el) => {
+      const n = Number($(el).value);
+      if (!Number.isFinite(n)) return undefined;
+      return Math.min(10, Math.max(1, Math.round(n)));
+    };
     const body = {
       use_testnet: $("inpTestnet").checked,
       autotrade_enabled: $("inpAuto").checked,
@@ -3232,6 +3239,10 @@
       max_notional_usdt: Number($("inpMax").value),
       min_notional_usdt: Number($("inpMin").value),
     };
+    const paperLev = clampLev("inpPaperLev");
+    const liveLev = clampLev("inpLiveLev");
+    if (paperLev !== undefined) body.paper_leverage = paperLev;
+    if (liveLev !== undefined) body.autotrade_leverage = liveLev;
     if ($("inpKey").dataset.dirty === "1" && $("inpKey").value.trim()) body.api_key = $("inpKey").value.trim();
     if ($("inpSecret").dataset.dirty === "1" && $("inpSecret").value.trim()) body.api_secret = $("inpSecret").value.trim();
     return body;

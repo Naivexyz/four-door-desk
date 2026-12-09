@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -331,6 +333,8 @@ def public_status(cfg: dict) -> dict[str, Any]:
     configured = has_keys(secrets)
     enabled = bool(prefs["autotrade_enabled"])
     armed = configured and enabled
+    paper = cfg.get("paper") or {}
+    auto = cfg.get("autotrade") or {}
     return {
         "configured": configured,
         "api_key_masked": mask_key(secrets["api_key"]) if configured else "",
@@ -341,7 +345,75 @@ def public_status(cfg: dict) -> dict[str, Any]:
         "max_notional_usdt": prefs["max_notional_usdt"],
         "min_notional_usdt": prefs["min_notional_usdt"],
         "order_type": prefs["order_type"],
+        "paper_leverage": clamp_leverage(paper.get("leverage", 3)),
+        "autotrade_leverage": clamp_leverage(auto.get("leverage", 3)),
         "mode_label": "已开启自动交易" if armed else "只提醒 · 不下单",
         "secrets_path": str(secrets_path(cfg)),
         "prefs_path": str(prefs_path(cfg)),
     }
+
+
+# 2026-12-09：面板改杠杆——杠杆只允许 1–10 倍，面板输入与接口都夹紧。
+LEVERAGE_MIN = 1
+LEVERAGE_MAX = 10
+
+
+def clamp_leverage(value: Any, default: int = 3) -> int:
+    """把面板/接口传来的杠杆夹紧到 1–10 倍整数；非法值回退默认 3。"""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return default
+    if n != n:  # NaN
+        return default
+    return int(min(LEVERAGE_MAX, max(LEVERAGE_MIN, round(n))))
+
+
+def save_leverage_config(cfg_path: str | Path, paper_lev: Any = None, live_lev: Any = None) -> dict[str, int]:
+    """把杠杆写回 config.yaml（手术式替换本节的 leverage: 行，保留注释与其它内容；写前备份）。
+
+    只改 paper.leverage / autotrade.leverage 两处；返回实际写入的倍数。
+    """
+    path = Path(cfg_path)
+    text = path.read_text(encoding="utf-8")
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    backup = path.with_name(f"{path.name}.bak.{stamp}")
+    backup.write_text(text, encoding="utf-8")
+
+    def _set_section(lines: list[str], section: str, value: int) -> list[str]:
+        in_section = False
+        done = False
+        out: list[str] = []
+        for line in lines:
+            if re.match(r"^[A-Za-z_][^:]*:\s*(#.*)?$", line) and not line.startswith((" ", "\t")):
+                in_section = line.split(":")[0].strip() == section
+            if in_section and not done and re.match(r"^\s+leverage:\s*\S+", line):
+                indent = line[: len(line) - len(line.lstrip())]
+                out.append(f"{indent}leverage: {value}\n")
+                done = True
+                continue
+            out.append(line)
+        if not done:
+            # 该节没有 leverage: 行，插在节标题后
+            res: list[str] = []
+            inserted = False
+            for line in out:
+                res.append(line)
+                if not inserted and re.match(rf"^{section}:\s*(#.*)?$", line):
+                    res.append(f"  leverage: {value}\n")
+                    inserted = True
+            out = res
+        return out
+
+    lines = text.splitlines(keepends=True)
+    result: dict[str, int] = {}
+    if paper_lev is not None:
+        value = clamp_leverage(paper_lev)
+        lines = _set_section(lines, "paper", value)
+        result["paper_leverage"] = value
+    if live_lev is not None:
+        value = clamp_leverage(live_lev)
+        lines = _set_section(lines, "autotrade", value)
+        result["autotrade_leverage"] = value
+    path.write_text("".join(lines), encoding="utf-8")
+    return result

@@ -32,6 +32,7 @@ from .rules import is_primary
 from .scan import ScanBundle, scan_all
 from .secrets_store import (
     autotrade_armed,
+    clamp_leverage,
     clear_ai_provider,
     has_keys,
     load_prefs,
@@ -40,6 +41,7 @@ from .secrets_store import (
     public_ai_status,
     public_status,
     save_ai_config,
+    save_leverage_config,
     save_prefs,
     save_secrets,
     set_active_ai_provider,
@@ -175,8 +177,9 @@ def _hide_1m_briefing_for_display(text: str) -> str:
 
 
 class DeskState:
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, cfg_path: Path | None = None):
         self.cfg = cfg
+        self.cfg_path = Path(cfg_path) if cfg_path is not None else None
         self.tz_name = cfg.get("timezone", "Asia/Shanghai")
         self.refresh = int(cfg.get("refresh_seconds", 60))
         self.log_path = setup_logger(self.tz_name)
@@ -526,8 +529,39 @@ def create_app(state: DeskState) -> FastAPI:
                 updates[name] = body[name]
         if updates:
             save_prefs(state.cfg, updates)
+        # 2026-12-09：面板改杠杆——写回 config.yaml（手术式替换，写前备份），
+        # 同步内存 cfg，下一轮扫描重载账本即生效（在手仓位保持进场杠杆不动）。
+        lev_updates: dict[str, int] = {}
+        if body.get("paper_leverage") is not None:
+            lev_updates["paper"] = clamp_leverage(body.get("paper_leverage"))
+        if body.get("autotrade_leverage") is not None:
+            lev_updates["autotrade"] = clamp_leverage(body.get("autotrade_leverage"))
+        if lev_updates and state.cfg_path is not None:
+            save_leverage_config(
+                state.cfg_path,
+                paper_lev=lev_updates.get("paper"),
+                live_lev=lev_updates.get("autotrade"),
+            )
+            for section, value in lev_updates.items():
+                (state.cfg.setdefault(section, {}))["leverage"] = value
+            with state.lock:
+                try:
+                    if "paper" in lev_updates:
+                        state.ledger.leverage = float(lev_updates["paper"])
+                except Exception:
+                    pass
+            lev_saved = True
+        else:
+            lev_saved = False
         st = public_status(state.cfg)
         bits = ["已保存本机配置"]
+        if lev_saved:
+            lev_bits = []
+            if "paper" in lev_updates:
+                lev_bits.append(f"纸面杠杆 {lev_updates['paper']}x")
+            if "autotrade" in lev_updates:
+                lev_bits.append(f"实盘杠杆 {lev_updates['autotrade']}x")
+            bits.append("；".join(lev_bits) + "（新开仓生效，在手仓不变）")
         if st["autotrade_armed"]:
             bits.append("自动交易已开启，将按规则向币安真实下单")
         else:
@@ -826,7 +860,7 @@ def main(argv: list[str] | None = None) -> int:
     if port != preferred:
         print(f"Port {preferred} busy, using {port}.")
 
-    state = DeskState(cfg)
+    state = DeskState(cfg, cfg_path)
     LIVE.start()
     oi_start(cfg)
     app = create_app(state)

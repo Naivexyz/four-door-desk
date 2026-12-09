@@ -112,6 +112,13 @@ var/               运行时数据目录（密钥、纸面账本、缓存、日�
 
 验证：`python3 tests/test_paper_sim_smoke.py` 12 passed, 0 failed；`import src.paper_sim, src.ledger, src.opportunity, src.backtest, src.strategies` 全过；回测重跑数字与报告文件、CSV 逐笔清单一致；`scripts/refresh_universe.py --dry-run` 能正常输出。每周刷新用法：`python3 scripts/refresh_universe.py --dry-run` 先看，确认后再加 `--write`。
 
+### 2026-12-09 补充：面板改杠杆
+
+- 面板「API / 自动交易」设置抽屉新增两个数字框：纸面杠杆、实盘杠杆，直接输入 1–10 的整数（前端与后端都夹紧到 1–10 倍，非法值回退默认 3）。
+- 后端 `POST /api/settings` 接受 `paper_leverage` / `autotrade_leverage`，`src/secrets_store.py:save_leverage_config` 手术式改写 `config.yaml` 的 `paper.leverage` / `autotrade.leverage` 两行（保留注释与其它内容，写前备份 `config.yaml.bak.时间戳`），同时同步内存 `state.cfg` 与当前账本杠杆，下一轮扫描重载账本即生效，不用重启面板。
+- 只对新开仓生效，在手仓位保持进场杠杆；名义上限随杠杆自动推导（见第 4 项公式）。
+- 测试：`python3 tests/test_panel_leverage.py` 4 passed, 0 failed（夹紧、写回 roundtrip、5X/10X 派生上限、public_status 回显）。
+
 ## 本机数据
 
 密钥保存在本机 `var/secrets.yaml`，由面板「API / 自动交易」写入，不在仓库中。纸面账本 `var/paper_ledger.json`、K 线离线缓存 `var/kline_seed/`、日志等运行时文件同样只在本机生成。
