@@ -54,10 +54,17 @@ PROVIDERS: list[dict[str, Any]] = [
         "keys_url": "https://aistudio.google.com/apikey",
         "auth": "gemini",
         "base_url": "https://generativelanguage.googleapis.com/v1beta",
-        "default_model": "gemini-4-hydrogen",
-        "models": ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"],
+        "default_model": "gemini-2.5-flash",
+        "models": [
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.0-flash",
+            "gemini-4-hydrogen",
+            "gemini-4-carbon",
+            "gemini-4-neon",
+        ],
         "needs_base_url": False,
-        "note": "POST /v1beta/models/{model}:generateContent，用 x-goog-api-key 或 ?key=。默认推荐从 gemini-4-hydrogen 起步。",
+        "note": "POST /v1beta/models/{model}:generateContent。推荐 gemini-2.5-flash（稳定快速）；遇 503 高峰自动重试并降级备选模型。",
     },
     {
         "id": "xai",
@@ -336,17 +343,40 @@ def complete(cfg: dict, provider_id: str, prompt: str, chart_context: str | None
                 return {"ok": False, "message": _explain_http(resp.status_code, _safe_body(resp)), "text": ""}
             text = _extract_claude_text(resp.json())
         elif meta["auth"] == "gemini":
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            resp = _session().post(
-                url,
-                headers={"x-goog-api-key": key, "content-type": "application/json"},
-                params={"key": key},
-                json={"contents": [{"role": "user", "parts": [{"text": user_text}]}]},
-                timeout=REQUEST_TIMEOUT,
-            )
-            if resp.status_code >= 400:
-                return {"ok": False, "message": _explain_http(resp.status_code, _safe_body(resp)), "text": ""}
-            data = resp.json()
+            # 2026-12-11：Gemini 高峰期容易 503 (high demand)，支持自动退避重试 + 备选稳定模型无缝降级
+            fallbacks = [m for m in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro") if m != model]
+            candidates = [model] + fallbacks
+            sess = _session()
+            last_resp = None
+            used_model = model
+            for idx_m, cand in enumerate(candidates):
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand}:generateContent"
+                tries = 2 if idx_m == 0 else 1
+                for attempt in range(tries):
+                    resp = sess.post(
+                        url,
+                        headers={"x-goog-api-key": key, "content-type": "application/json"},
+                        params={"key": key},
+                        json={"contents": [{"role": "user", "parts": [{"text": user_text}]}]},
+                        timeout=REQUEST_TIMEOUT,
+                    )
+                    last_resp = resp
+                    if resp.status_code < 400:
+                        used_model = cand
+                        break
+                    if resp.status_code in (429, 503, 500) and attempt + 1 < tries:
+                        time.sleep(1.5)
+                        continue
+                    break
+                if last_resp is not None and last_resp.status_code < 400:
+                    break
+                if last_resp is not None and last_resp.status_code in (401, 403):
+                    break
+            assert last_resp is not None
+            if last_resp.status_code >= 400:
+                return {"ok": False, "message": _explain_http(last_resp.status_code, _safe_body(last_resp)), "text": ""}
+            model = used_model
+            data = last_resp.json()
             feedback = (data.get("promptFeedback") or {}).get("blockReason")
             if feedback:
                 return {"ok": False, "message": f"提示被安全策略拦截（{feedback}）", "text": ""}

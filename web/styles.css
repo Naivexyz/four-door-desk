@@ -2619,6 +2619,90 @@ html[data-theme="dark"] .oi-badge.na { background: rgba(40, 44, 56, 0.8); color:
 .desk-workspace.is-tiled #recoCard .spec-strat-list,
 .desk-workspace.is-tiled #recoCard .spec-sig-head { flex: 0 0 auto; }
 .desk-workspace.is-tiled #recoCard .spec-sig-list { flex: 1 1 auto; min-height: 0; overflow: auto; }
+
+/* 2026-12-11：重构 AI 助手弹窗 UI（隐藏旧链上筛币流程、修掉竖排按钮、增加快捷提问胶囊） */
+#aiCard #alphaCounts,
+#aiCard #alphaSteps,
+#aiCard #alphaLog,
+#aiCard .alpha-results { display: none !important; }
+.ai-setup-wrap {
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.ai-setup-wrap[hidden] { display: none !important; }
+#aiCard .ai-clean-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.95fr) minmax(320px, 1.25fr);
+  gap: 16px;
+  padding: 12px 16px 16px !important;
+  align-items: start;
+}
+.ai-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.ai-chip {
+  padding: 4px 10px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--watch-bg);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ai-chip:hover { border-color: var(--mint); background: var(--mint-bg); color: var(--mint-deep); }
+#aiCard .ai-clean-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+#aiCard .ai-send-btn {
+  padding: 8px 20px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.ai-status-bar {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  word-break: break-word;
+}
+.ai-status-bar.err {
+  color: var(--sell);
+  background: var(--sell-bg);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.ai-status-bar.ok { color: var(--mint-deep); }
+#aiCard .ai-reply-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 260px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+#aiCard .ai-result {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 8px 0;
+}
 .spec-sig-row {
   display: flex;
   flex-direction: column;

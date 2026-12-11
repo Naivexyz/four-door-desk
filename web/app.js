@@ -3451,30 +3451,13 @@
 
   function setAiSetupOpen(open) {
     aiState.setupOpen = !!open;
+    const wrap = $("aiSetupWrap");
+    if (wrap) wrap.hidden = !aiState.setupOpen;
     const btn = $("btnAiAccess");
-    if (aiState.setupOpen) {
-      if (window.__deskLogoPanels && window.__deskLogoPanels.open) {
-        window.__deskLogoPanels.open("aiAccessPanel");
-      } else {
-        const panel = $("aiAccessPanel");
-        if (panel) panel.hidden = false;
-        ["activityCard", "briefCard"].forEach((id) => { const el = $(id); if (el) el.hidden = true; });
-        const bd = $("logoBackdrop");
-        if (bd) bd.hidden = false;
-      }
-    } else if (window.__deskLogoPanels && window.__deskLogoPanels.close) {
-      const panel = $("aiAccessPanel");
-      if (panel && !panel.hidden) window.__deskLogoPanels.close();
-    } else {
-      const panel = $("aiAccessPanel");
-      if (panel) panel.hidden = true;
-      const bd = $("logoBackdrop");
-      if (bd) bd.hidden = true;
-    }
     if (btn) {
       btn.classList.toggle("is-open", aiState.setupOpen);
       btn.setAttribute("aria-expanded", aiState.setupOpen ? "true" : "false");
-      btn.textContent = "AI 接入";
+      btn.textContent = aiState.setupOpen ? "收起模型设置" : "模型与密钥设置";
     }
   }
 
@@ -4179,13 +4162,20 @@
   }
 
   if ($("alphaPrompt")) {
-    $("alphaPrompt").value = DEFAULT_ALPHA_PROMPT;
-    fetch("/api/alpha/defaults", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => { if (d && d.prompt && !$("alphaPrompt").dataset.dirty) $("alphaPrompt").value = spotSafePrompt(d.prompt); })
-      .catch(() => {});
+    // 2026-12-11：不再预填旧版 BSC 链筛币文案，保持干净输入框供 AI 问答使用
+    $("alphaPrompt").value = "";
     $("alphaPrompt").addEventListener("input", () => { $("alphaPrompt").dataset.dirty = "1"; });
   }
+  document.querySelectorAll("#aiQuickRow .ai-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const q = chip.getAttribute("data-q") || "";
+      if ($("alphaPrompt") && q) {
+        $("alphaPrompt").value = q;
+        $("alphaPrompt").dataset.dirty = "1";
+        $("alphaPrompt").focus();
+      }
+    });
+  });
   if ($("btnAlphaRun")) $("btnAlphaRun").addEventListener("click", runAlphaScreen);
 
 
@@ -4498,7 +4488,7 @@
     const btn = $("logoMenuBtn");
     const menu = $("logoMenu");
     if (!btn || !menu) return;
-    const panels = ["aiCard", "aiAccessPanel", "activityCard", "briefCard"];
+    const panels = ["aiCard", "activityCard", "briefCard"];
     const closeMenu = () => {
       menu.hidden = true;
       btn.setAttribute("aria-expanded", "false");

@@ -7,7 +7,7 @@
   <script>
     (function () { try { if (localStorage.getItem("gbt.desk.theme") === "dark") document.documentElement.setAttribute("data-theme", "dark"); } catch (e) {} })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261211-clean" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261211-aiui" />
   <link rel="icon" href="/static/avatar.jpg" />
 </head>
 <body>
@@ -19,7 +19,6 @@
           <span id="logoBadge" class="logo-badge" hidden> </span>
         </button>
         <div id="logoMenu" class="logo-menu" hidden role="menu">
-          <button type="button" role="menuitem" data-panel="aiAccessPanel">AI 接入</button>
           <button type="button" role="menuitem" data-panel="aiCard">AI 助手</button>
           <button type="button" role="menuitem" data-panel="activityCard">活动日志</button>
           <button type="button" role="menuitem" data-panel="briefCard">当日简报</button>
@@ -245,38 +244,6 @@
 
   <div id="logoBackdrop" class="logo-backdrop" hidden></div>
   <div id="logoPanels" class="logo-panels">
-      <div class="table-card logo-panel" id="aiAccessPanel" hidden>
-        <div class="panel-head" data-logo-drag>
-          <span class="tile-grip" aria-hidden="true"></span>
-          <h2>AI 接入 <small>密钥只保存在本机</small></h2>
-          <button type="button" class="ghost panel-close" data-close-panel="aiAccessPanel">关闭</button>
-        </div>
-        <div class="ai-setup" id="aiSetup">
-          <div class="ai-providers" id="aiProviders" role="listbox" aria-label="选择模型提供商"></div>
-          <div class="ai-fields">
-            <label class="ai-field">
-              <span>模型</span>
-              <input id="aiModel" list="aiModelList" placeholder="官方默认模型，可改" autocomplete="off" />
-              <datalist id="aiModelList"></datalist>
-            </label>
-            <label class="ai-field" id="aiBaseWrap">
-              <span>Base URL</span>
-              <input id="aiBaseUrl" placeholder="自定义或覆盖官方地址，例如 https://api.example.com/v1" autocomplete="off" />
-            </label>
-            <label class="ai-field ai-key-field">
-              <span>API Key（只保存在本机，界面始终掩码）</span>
-              <input id="aiKey" type="password" placeholder="尚未配置，在此粘贴后点保存" autocomplete="off" />
-            </label>
-          </div>
-          <div class="ai-actions">
-            <button type="button" id="btnAiSave">保存到本机</button>
-            <button type="button" class="ghost" id="btnAiTest">测试连接</button>
-            <button type="button" class="ghost danger" id="btnAiClear">清除该提供商密钥</button>
-            <span id="aiSetupStatus" class="scan-status">未配置密钥时不会调用云端模型</span>
-          </div>
-        </div>
-      </div>
-
         <div class="table-card logo-panel" id="activityCard" hidden>
           <div class="panel-head" data-logo-drag>
             <span class="tile-grip" aria-hidden="true"></span>
@@ -291,27 +258,57 @@
           <div class="ai-head">
             <div class="ai-head-row panel-head" data-logo-drag>
               <span class="tile-grip" aria-hidden="true"></span>
-              <h2>AI 助手 <small>大模型问答（可附带当前 K 线上下文）</small></h2>
-              <button type="button" id="btnAiAccess" class="ai-access-btn" aria-expanded="false" aria-controls="aiAccessPanel">AI 接入</button>
+              <h2>AI 助手 <small>模型配置与 K 线问答</small></h2>
+              <button type="button" id="btnAiAccess" class="ai-access-btn" aria-expanded="false" aria-controls="aiSetupWrap">模型与密钥设置</button>
               <button type="button" class="ghost panel-close" data-close-panel="aiCard">关闭</button>
             </div>
           </div>
-          <div class="alpha-grid">
-            <div class="alpha-input">
-              <label for="alphaPrompt">向 AI 提问 / 分析当前走势</label>
-              <textarea id="alphaPrompt" rows="8" spellcheck="false" placeholder="输入你想让 AI 分析的问题（勾选下方可自动附带当前 K 线标的与周期）。"></textarea>
-              <label class="ai-ctx">
-                <input type="checkbox" id="aiIncludeChart" checked />
-                发送查询时附加当前图表标的与周期
-              </label>
-              <div class="alpha-actions">
-                <button type="button" id="btnAiSend">发送给 AI</button>
-                <button type="button" id="btnAlphaRun" class="ghost" title="运行旧版链上筛选器">旧版筛币</button>
-                <span id="aiQueryStatus" class="scan-status">等待输入</span>
-                <span id="alphaStatus" class="scan-status" hidden>筛选：等待提交</span>
+          <div id="aiSetupWrap" class="ai-setup-wrap" hidden>
+            <div class="ai-setup" id="aiSetup">
+              <div class="ai-providers" id="aiProviders" role="listbox" aria-label="选择模型提供商"></div>
+              <div class="ai-fields">
+                <label class="ai-field">
+                  <span>模型</span>
+                  <input id="aiModel" list="aiModelList" placeholder="官方默认模型，可改" autocomplete="off" />
+                  <datalist id="aiModelList"></datalist>
+                </label>
+                <label class="ai-field" id="aiBaseWrap">
+                  <span>Base URL</span>
+                  <input id="aiBaseUrl" placeholder="自定义或覆盖官方地址，例如 https://api.example.com/v1" autocomplete="off" />
+                </label>
+                <label class="ai-field ai-key-field">
+                  <span>API Key（只保存在本机，界面始终掩码）</span>
+                  <input id="aiKey" type="password" placeholder="尚未配置，在此粘贴后点保存" autocomplete="off" />
+                </label>
+              </div>
+              <div class="ai-actions">
+                <button type="button" id="btnAiSave">保存到本机</button>
+                <button type="button" class="ghost" id="btnAiTest">测试连接</button>
+                <button type="button" class="ghost danger" id="btnAiClear">清除该提供商密钥</button>
+                <span id="aiSetupStatus" class="scan-status">未配置密钥时不会调用云端模型</span>
               </div>
             </div>
-            <div class="alpha-flow">
+          </div>
+          <div class="alpha-grid ai-clean-grid">
+            <div class="alpha-input">
+              <div class="ai-quick-row" id="aiQuickRow">
+                <button type="button" class="ai-chip" data-q="请结合当前 K 线走势，给出支撑压力位、多空倾向和 2×ATR 止损建议。">分析当前走势与止损</button>
+                <button type="button" class="ai-chip" data-q="请评估当前标的是否适合用 EMA9/26 交叉或 Donchian 通道突破策略交易，有哪些风险点？">评估策略与风险</button>
+                <button type="button" class="ai-chip" data-q="请用简洁的要点总结当前周期的关键形态与操作纪律，不要废话。">提炼操作要点</button>
+              </div>
+              <textarea id="alphaPrompt" rows="7" spellcheck="false" placeholder="输入你想让 AI 分析的问题（支持 Ctrl+Enter 快速发送）…"></textarea>
+              <label class="ai-ctx">
+                <input type="checkbox" id="aiIncludeChart" checked />
+                自动附带当前图表标的、周期与最近 20 根 K 线
+              </label>
+              <div class="alpha-actions ai-clean-actions">
+                <button type="button" id="btnAiSend" class="ai-send-btn">发送给 AI</button>
+                <button type="button" id="btnAlphaRun" hidden>旧版筛币</button>
+                <span id="alphaStatus" class="scan-status" hidden></span>
+              </div>
+              <div id="aiQueryStatus" class="ai-status-bar">就绪 · 输入问题或点击上方快捷提问</div>
+            </div>
+            <div class="alpha-flow ai-reply-pane">
               <div class="alpha-counts" id="alphaCounts" hidden>
                 <span>总数 <b id="alphaTotal">—</b></span>
                 <span>通过 <b id="alphaKept">—</b></span>
@@ -320,38 +317,19 @@
               <ol class="flow-steps" id="alphaSteps" hidden></ol>
               <pre class="flow-log" id="alphaLog" hidden></pre>
               <details class="ai-result-fold" id="aiResultFold" open>
-                <summary>AI 回复与历史</summary>
+                <summary>AI 回复与问答历史</summary>
                 <div class="ai-result-col">
                   <p class="hint" id="aiResultMeta" hidden></p>
-                  <pre class="ai-result" id="aiResult"></pre>
+                  <pre class="ai-result" id="aiResult">等待提问…</pre>
                   <div class="ai-history" id="aiHistory"></div>
                 </div>
               </details>
             </div>
           </div>
-          <details class="alpha-results" style="padding: 6px 14px 10px;">
-            <summary class="muted" style="cursor:pointer;font-size:12px;">旧版链上筛选结果（已停用，按需展开）</summary>
+          <div class="alpha-results" hidden>
             <p class="hint" id="alphaResultHint" hidden></p>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>代币</th>
-                    <th>链</th>
-                    <th>币安合约</th>
-                    <th>其他交易所</th>
-                    <th>IO（USDT）</th>
-                    <th>市值</th>
-                    <th>IO/市值</th>
-                    <th>近一年最大涨幅</th>
-                  </tr>
-                </thead>
-                <tbody id="alphaBody">
-                  <tr><td colspan="8" class="muted">等待筛选结果…</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </details>
+            <table><tbody id="alphaBody"></tbody></table>
+          </div>
         </section>
 
         <div class="table-card logo-panel" id="briefCard" hidden>
@@ -365,7 +343,7 @@
   </div>
   <script>
     (function () {
-      ["aiCard", "aiAccessPanel", "activityCard", "briefCard", "logoMenu", "logoBackdrop"].forEach(function (id) {
+      ["aiCard", "activityCard", "briefCard", "logoMenu", "logoBackdrop"].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.hidden = true;
       });
@@ -483,7 +461,7 @@
   </div>
 
   <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="/static/app.js?v=20261211-clean"></script>
-  <script src="/static/tiles.js?v=20261211-clean"></script>
+  <script src="/static/app.js?v=20261211-aiui"></script>
+  <script src="/static/tiles.js?v=20261211-aiui"></script>
 </body>
 </html>
