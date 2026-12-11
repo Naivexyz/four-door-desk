@@ -270,7 +270,7 @@
 
   const MARKET_CN = { spot: "现货", futures_um: "合约" };
   const INTERVAL_CN = { "1m": "1分钟", "5m": "5分钟", "15m": "15分钟", "30m": "30分钟", "1h": "1小时", "4h": "4小时", "1d": "日线" };
-  const CAT_CN = { crypto: "加密", tradfi: "传统金融" };
+  const CAT_CN = { crypto: "加密", tradfi: "RWA" };
 
   function fmtPrice(price) {
     const n = Number(price);
@@ -1953,9 +1953,8 @@
   }
 
   let symbolListSig = "";
-  // Phase A（2026-12-08）：RWA 只读目录。来自 /api/rwa（币安 U 本位 TRADIFI_PERPETUAL），
-  // 只用于左侧浏览与按需看 K 线；不加入 60 秒扫描名单，不参与纸面记账。
-  const rwaCatalog = { items: [], ts: 0, loading: false, error: "", meta: null };
+  // RWA 视图默认展示扫描名单内 TOP 30（实时行情与信号），可一键切换浏览币安全量 RWA 只读目录
+  const rwaCatalog = { items: [], ts: 0, loading: false, error: "", meta: null, showFullDir: false };
   function rwaRows() {
     return (rwaCatalog.items || []).map((x) => ({
       symbol: x.symbol,
@@ -1970,13 +1969,26 @@
   function renderRwaNote() {
     const el = $("rwaNote");
     if (!el) return;
-    if (ui.category !== "rwa") { el.hidden = true; return; }
+    if (ui.category !== "tradfi") { el.hidden = true; return; }
+    el.hidden = false;
     const m = rwaCatalog.meta || {};
     const subs = m.subtype_counts ? Object.entries(m.subtype_counts).map(([k, v]) => `${k}${v}`).join(" · ") : "";
-    el.hidden = false;
-    el.textContent = rwaCatalog.error && !(rwaCatalog.items || []).length
-      ? `RWA 目录拉取失败：${rwaCatalog.error}`
-      : `RWA 只读目录 ${m.count || (rwaCatalog.items || []).length} 个（扫描名单内 ${m.in_desk_count || 0} 个）${subs ? "：" + subs : ""} · 更新 ${m.updated_at || "—"}`;
+    const modeText = rwaCatalog.showFullDir
+      ? (rwaCatalog.error && !(rwaCatalog.items || []).length
+          ? `全量目录拉取失败：${rwaCatalog.error}`
+          : `全量 RWA 只读目录 ${m.count || (rwaCatalog.items || []).length} 个${subs ? "（" + subs + "）" : ""}`)
+      : `RWA 实时扫描 TOP 30（美股/ETF/黄金等）`;
+    const btnText = rwaCatalog.showFullDir ? "返回 TOP 30" : "浏览全量目录";
+    el.innerHTML = `<span>${modeText}</span> <button type="button" id="btnRwaDirToggle" class="rwa-ai-btn" style="margin-left:6px">${btnText}</button>`;
+    const btn = $("btnRwaDirToggle");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        rwaCatalog.showFullDir = !rwaCatalog.showFullDir;
+        if (rwaCatalog.showFullDir) loadRwaCatalog(false);
+        renderRwaNote();
+        renderSymbolList();
+      });
+    }
   }
   async function loadRwaCatalog(force) {
     if (rwaCatalog.loading) return;
@@ -1995,7 +2007,7 @@
       rwaCatalog.loading = false;
     }
     renderRwaNote();
-    if (ui.category === "rwa") renderSymbolList();
+    if (ui.category === "tradfi" && rwaCatalog.showFullDir) renderSymbolList();
   }
 
   // 2026-12-11：美股/RWA 策略提示面板（默认仅展示有买点/接近买点/有建议仓位的重点标的，不刷屏）
@@ -2003,7 +2015,7 @@
   function renderRwaAiPanel() {
     const panel = $("rwaAiPanel");
     if (!panel) return;
-    const show = ui.category === "tradfi" || ui.category === "rwa";
+    const show = ui.category === "tradfi";
     panel.hidden = !show;
     if (!show) return;
     const advEl = $("rwaAiAdvice");
@@ -2119,8 +2131,10 @@
   function renderSymbolList() {
     const list = $("symbolList");
     const q = (ui.search || "").trim().toLowerCase();
-    let rows = ui.category === "rwa" ? rwaRows() : ui.universe.slice();
-    if (ui.category !== "all" && ui.category !== "rwa") rows = rows.filter((r) => r.category === ui.category);
+    let rows = (ui.category === "tradfi" && rwaCatalog.showFullDir) ? rwaRows() : ui.universe.slice();
+    if (ui.category !== "all" && !(ui.category === "tradfi" && rwaCatalog.showFullDir)) {
+      rows = rows.filter((r) => r.category === ui.category);
+    }
     if (!SHOW_SPOT_MARKET) rows = rows.filter((r) => (r.markets || []).includes("futures_um"));
     if (q) {
       rows = rows.filter((r) =>
@@ -3302,8 +3316,10 @@
     btn.addEventListener("click", () => {
       const prev = ui.symbol;
       ui.category = btn.dataset.cat;
-      if (ui.category === "rwa") loadRwaCatalog(false);
-      if (ui.category === "tradfi" || ui.category === "rwa") loadRwaAi(false);
+      if (ui.category === "tradfi") {
+        loadRwaAi(false);
+        if (rwaCatalog.showFullDir) loadRwaCatalog(false);
+      }
       renderRwaNote();
       renderRwaAiPanel();
       highlightTabs();

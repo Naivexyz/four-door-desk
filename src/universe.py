@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 CATEGORY_CN = {
     "crypto": "加密",
-    "tradfi": "传统金融",
+    "tradfi": "RWA",
 }
 
 MARKET_CN = {"spot": "现货", "futures_um": "合约"}
