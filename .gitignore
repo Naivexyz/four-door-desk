@@ -19,3 +19,6 @@ var/*-settings.json
 var/_*
 _home_check.html
 _panel_verify*.png
+data/history/
+var/bt_cache/
+var/backtest_compare_trades.csv
