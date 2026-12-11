@@ -766,6 +766,22 @@ def create_app(state: DeskState) -> FastAPI:
 
         return get_catalog(state.cfg, refresh=refresh)
 
+    @app.get("/api/rwa_ai")
+    def api_rwa_ai(refresh: bool = Query(False)):
+        """美股/RWA AI 策略只读诊断：双动量 + Walk-Forward AI 多因子推荐仓位与 RSI-2 顺势回调信号。不自动下单。"""
+        from .rwa_history import DEFAULT_RWA_SYMBOLS, load_rwa_history
+        from .rwa_strategies import evaluate_rwa_live
+
+        data = {}
+        for sym in DEFAULT_RWA_SYMBOLS:
+            try:
+                df = load_rwa_history(sym, "1d", refresh=refresh)
+                if not df.empty:
+                    data[sym] = df
+            except Exception:
+                continue
+        return evaluate_rwa_live(data)
+
     @app.get("/api/alpha/defaults")
     def api_alpha_defaults():
         return {"prompt": DEFAULT_PROMPT, "engine": "local-rules"}
