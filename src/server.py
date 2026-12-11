@@ -382,7 +382,7 @@ def create_app(state: DeskState) -> FastAPI:
         index_path = WEB_DIR / "index.html"
         if not index_path.is_file():
             raise HTTPException(status_code=500, detail="缺少 web/index.html")
-        return FileResponse(index_path)
+        return FileResponse(index_path, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
     @app.get("/api/state")
     def api_state():
