@@ -7,7 +7,7 @@
   <script>
     (function () { try { if (localStorage.getItem("gbt.desk.theme") === "dark") document.documentElement.setAttribute("data-theme", "dark"); } catch (e) {} })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261211-aiui" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261211-v2" />
   <link rel="icon" href="/static/avatar.jpg" />
 </head>
 <body>
@@ -268,9 +268,10 @@
               <div class="ai-providers" id="aiProviders" role="listbox" aria-label="选择模型提供商"></div>
               <div class="ai-fields">
                 <label class="ai-field">
-                  <span>模型</span>
-                  <input id="aiModel" list="aiModelList" placeholder="官方默认模型，可改" autocomplete="off" />
+                  <span>模型（点击下方候选一键切换，也可手动输入任意型号）</span>
+                  <input id="aiModel" placeholder="官方默认模型，可改" autocomplete="off" />
                   <datalist id="aiModelList"></datalist>
+                  <div id="aiModelPicks" class="ai-model-picks"></div>
                 </label>
                 <label class="ai-field" id="aiBaseWrap">
                   <span>Base URL</span>
@@ -461,7 +462,7 @@
   </div>
 
   <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="/static/app.js?v=20261211-aiui"></script>
-  <script src="/static/tiles.js?v=20261211-aiui"></script>
+  <script src="/static/app.js?v=20261211-v2"></script>
+  <script src="/static/tiles.js?v=20261211-v2"></script>
 </body>
 </html>

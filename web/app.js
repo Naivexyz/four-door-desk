@@ -3498,6 +3498,19 @@
     const baseWrap = $("aiBaseWrap");
     model.value = p.model || p.default_model || "";
     list.innerHTML = (p.models || []).map((m) => `<option value="${m}"></option>`).join("");
+    const picks = $("aiModelPicks");
+    if (picks) {
+      const cur = model.value.trim();
+      picks.innerHTML = (p.models || []).map((m) =>
+        `<button type="button" class="ai-model-chip${m === cur ? " is-on" : ""}" data-m="${m}">${m}</button>`
+      ).join("");
+      picks.querySelectorAll(".ai-model-chip").forEach((b) => {
+        b.addEventListener("click", () => {
+          model.value = b.getAttribute("data-m") || "";
+          picks.querySelectorAll(".ai-model-chip").forEach((x) => x.classList.toggle("is-on", x === b));
+        });
+      });
+    }
     base.value = p.base_url || "";
     baseWrap.style.display = p.needs_base_url || (p.id === "custom") ? "" : "none";
     if (!p.needs_base_url && p.id !== "custom") {

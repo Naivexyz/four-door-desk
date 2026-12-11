@@ -2621,6 +2621,31 @@ html[data-theme="dark"] .oi-badge.na { background: rgba(40, 44, 56, 0.8); color:
 .desk-workspace.is-tiled #recoCard .spec-sig-list { flex: 1 1 auto; min-height: 0; overflow: auto; }
 
 /* 2026-12-11：重构 AI 助手弹窗 UI（隐藏旧链上筛币流程、修掉竖排按钮、增加快捷提问胶囊） */
+/* 2026-12-11：彻底隐藏顶栏多余的「合约」单按钮开关，并展示模型候选胶囊 */
+.topbar .market-switch { display: none !important; }
+.ai-model-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.ai-model-chip {
+  padding: 3px 9px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+}
+.ai-model-chip:hover { border-color: var(--mint); color: var(--ink); }
+.ai-model-chip.is-on {
+  background: var(--mint-bg);
+  border-color: var(--mint);
+  color: var(--mint-deep);
+  font-weight: 600;
+}
+
 #aiCard #alphaCounts,
 #aiCard #alphaSteps,
 #aiCard #alphaLog,
