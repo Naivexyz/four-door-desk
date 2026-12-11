@@ -114,7 +114,9 @@ def test_portfolio_costs_and_live_eval():
 
 
 def test_universe_counts_and_plan_rwa_rsi2():
+    import tempfile
     import yaml
+    from src.ledger import PaperLedger
     from src.paper_sim import plan_rwa_rsi2
 
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
@@ -122,11 +124,13 @@ def test_universe_counts_and_plan_rwa_rsi2():
     assert len(cfg["universe"]["tradfi"]) == 30
     assert cfg["universe_filters"]["top_n_crypto"] == 15
     assert cfg["universe_filters"]["top_n_tradfi"] == 30
+    assert cfg["paper"]["entry_mode"] == "rwa_rsi2"
     assert cfg["paper"]["rwa_rsi2_enabled"] is True
+    assert cfg["paper"]["rwa_rsi2"]["scale_in_enabled"] is True
 
-    # 构造一根触发 RSI-2 顺势回调的 tradfi 1d 图表（长期上涨后最后 2 天急跌，仍站上 MA160）
+    # 构造一根触发 RSI-2 顺势回调的 tradfi 1d 图表（长期上涨后最后 2 天小幅回调，仍站上 MA160，无暴雷跳空）
     t0 = 1_700_000_000
-    closes = list(np.linspace(100.0, 200.0, 178)) + [190.0, 180.0]
+    closes = list(np.linspace(100.0, 200.0, 178)) + [196.0, 191.0]
     candles = []
     for i, c in enumerate(closes):
         o = closes[i - 1] if i > 0 else c
@@ -139,36 +143,52 @@ def test_universe_counts_and_plan_rwa_rsi2():
             "volume": 1000.0,
         })
 
-    class _DummyLedger:
-        positions: dict = {}
-        filled_keys: set = set()
-        initial_cash = 10000.0
-        order_margin_usdt = 500.0
-        leverage = 3.0
-        cfg = {"paper": {}}
-        def open_entry_notional(self): return 0.0
-        def _pos_side(self, p): return p.get("side", "long")
+    # 1) 验证极端跳空 (>6%) 被拦截
+    gap_candles = [dict(x) for x in candles]
+    gap_candles[-1]["open"] = gap_candles[-2]["close"] * 0.92  # -8% 跳空暴雷
+    with tempfile.TemporaryDirectory() as td:
+        test_cfg = dict(cfg)
+        test_cfg["paper"] = dict(cfg["paper"], ledger_path=str(Path(td) / "ledger.json"))
+        ledger = PaperLedger(test_cfg)
+        chart_gap = {"symbol": "NVDAUSDT", "market": "futures_um", "category": "tradfi", "interval": "1d", "candles": gap_candles}
+        assert plan_rwa_rsi2(ledger, {"k": chart_gap}, "2026-12-11 20:00") == []
 
-    ledger = _DummyLedger()
-    chart = {"symbol": "NVDAUSDT", "market": "futures_um", "category": "tradfi", "interval": "1d", "candles": candles}
-    decs = plan_rwa_rsi2(ledger, {"k": chart}, "2026-12-11 20:00")
-    assert len(decs) == 1 and decs[0].op == "open_long"
-    assert decs[0].sig.extras["entry_source"] == "rwa_rsi2"
-    assert decs[0].sig.extras["rwa_stop_price"] < 180.0
+        # 2) 正常回踩 -> 触发首仓开多（以损定仓动态名义，非写死 1500U）
+        chart = {"symbol": "NVDAUSDT", "market": "futures_um", "category": "tradfi", "interval": "1d", "candles": candles}
+        decs = plan_rwa_rsi2(ledger, {"k": chart}, "2026-12-11 20:00")
+        assert len(decs) == 1 and decs[0].op == "open_long"
+        assert decs[0].sig.extras["entry_source"] == "rwa_rsi2"
+        rn = decs[0].sig.extras["risk_notional_usdt"]
+        assert rn > 0 and rn != 1500.0
 
-    # 模拟已持有该仓位，下一天反弹站上 MA5 -> 触发止盈平仓
-    ledger.positions = {
-        "NVDAUSDT|futures_um": {
-            "side": "long",
-            "entry_source": "rwa_rsi2",
-            "rwa_stop_price": decs[0].sig.extras["rwa_stop_price"],
-            "rwa_entry_bar_ts": candles[-1]["time"],
-        }
-    }
-    candles.append({"time": candles[-1]["time"] + 86400, "open": 182.0, "high": 205.0, "low": 181.0, "close": 202.0, "volume": 1000.0})
-    decs2 = plan_rwa_rsi2(ledger, {"k": chart}, "2026-12-12 20:00")
-    assert len(decs2) == 1 and decs2[0].op == "close_long"
-    assert "站上MA5止盈" in decs2[0].note
+        # 走完整 ledger.apply_signals 真正落盘首仓
+        ledger.apply_signals([], {"NVDAUSDT|futures_um": 191.0}, charts={"k": chart})
+        pos = ledger.positions.get("NVDAUSDT|futures_um")
+        assert pos is not None and pos["entry_source"] == "rwa_rsi2"
+        qty1 = float(pos["qty"])
+        entry1 = float(pos["entry_price"])
+
+        # 3) 下一天继续温和下跌、极度超卖 RSI2<5 且低于均价 -> 触发二次加码 add_long
+        candles.append({
+            "time": candles[-1]["time"] + 86400,
+            "open": 190.5, "high": 191.0, "low": 186.0, "close": 187.0, "volume": 1200.0,
+        })
+        ledger.update_marks({"NVDAUSDT|futures_um": 187.0})
+        ledger.apply_signals([], {"NVDAUSDT|futures_um": 187.0}, charts={"k": chart})
+        pos = ledger.positions.get("NVDAUSDT|futures_um")
+        assert pos is not None and pos.get("rwa_scaled_in") is True
+        assert float(pos["qty"]) > qty1
+        assert float(pos["entry_price"]) < entry1  # 加码拉低持仓均价
+
+        # 4) 再下一天反弹站上 MA5 -> 整体止盈平仓
+        candles.append({
+            "time": candles[-1]["time"] + 86400,
+            "open": 188.0, "high": 203.0, "low": 187.5, "close": 202.0, "volume": 1500.0,
+        })
+        ledger.update_marks({"NVDAUSDT|futures_um": 202.0})
+        ledger.apply_signals([], {"NVDAUSDT|futures_um": 202.0}, charts={"k": chart})
+        assert "NVDAUSDT|futures_um" not in ledger.positions
+        assert any("站上MA5止盈" in str(t.get("note") or "") for t in ledger.trades)
 
 
 def main() -> int:

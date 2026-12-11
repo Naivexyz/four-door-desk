@@ -1998,53 +1998,81 @@
     if (ui.category === "rwa") renderSymbolList();
   }
 
-  // 2026-12-11：美股/RWA AI 评分榜、目标仓位与 RSI-2 回调买点（来自 /api/rwa_ai，嵌入现有传统金融/RWA 视图）
-  const rwaAiState = { data: null, ts: 0, loading: false, error: "", collapsed: false };
+  // 2026-12-11：美股/RWA 策略提示面板（默认仅展示有买点/接近买点/有建议仓位的重点标的，不刷屏）
+  const rwaAiState = { data: null, ts: 0, loading: false, error: "", collapsed: false, showAll: false };
   function renderRwaAiPanel() {
     const panel = $("rwaAiPanel");
     if (!panel) return;
     const show = ui.category === "tradfi" || ui.category === "rwa";
     panel.hidden = !show;
     if (!show) return;
+    const advEl = $("rwaAiAdvice");
     const sumEl = $("rwaAiSummary");
     const listEl = $("rwaAiList");
     const togEl = $("btnRwaAiToggle");
+    const allEl = $("btnRwaAiAll");
     if (togEl) togEl.textContent = rwaAiState.collapsed ? "展开" : "收起";
+    if (allEl) allEl.textContent = rwaAiState.showAll ? "仅看重点" : "看全部";
     if (listEl) listEl.hidden = rwaAiState.collapsed;
     if (rwaAiState.loading && !rwaAiState.data) {
-      if (sumEl) sumEl.textContent = "正在计算美股/RWA AI 评分与 RSI-2 信号…";
+      if (advEl) { advEl.className = "rwa-ai-advice"; advEl.textContent = "正在评估美股/RWA 市场状态与 RSI-2 买点…"; }
+      if (sumEl) sumEl.innerHTML = "";
       if (listEl) listEl.innerHTML = "";
       return;
     }
     const d = rwaAiState.data;
     if (rwaAiState.error || !d || d.ok === false) {
-      if (sumEl) sumEl.textContent = `AI 评分加载失败：${rwaAiState.error || (d && d.error) || "未知错误"}`;
+      if (advEl) { advEl.className = "rwa-ai-advice is-bear"; advEl.textContent = `策略评估加载失败：${rwaAiState.error || (d && d.error) || "未知错误"}`; }
+      if (sumEl) sumEl.innerHTML = "";
       if (listEl) listEl.innerHTML = "";
       return;
     }
     const items = Array.isArray(d.items) ? d.items : [];
     const expPct = ((Number(d.total_exposure_ensemble) || 0) * 100).toFixed(1);
     const cashPct = ((Number(d.cash_weight) || 0) * 100).toFixed(1);
-    const triggers = items.filter((x) => x.pb_signal === "触发回踩买点").length;
+    const triggers = Number(d.trigger_count || 0);
+    const regime = d.regime || "bear";
+    if (advEl) {
+      advEl.className = `rwa-ai-advice is-${regime}`;
+      advEl.textContent = d.advice || "美股/RWA 策略状态已更新";
+    }
     if (sumEl) {
       sumEl.innerHTML =
-        `<span>建议仓位 <b>${expPct}%</b></span>` +
+        `<span>AI仓位 <b>${expPct}%</b></span>` +
         `<span>现金 <b>${cashPct}%</b></span>` +
-        `<span>RSI-2买点 <b class="${triggers > 0 ? "is-buy" : ""}">${triggers}</b></span>` +
+        `<span>买点 <b class="${triggers > 0 ? "is-buy" : ""}">${triggers}</b></span>` +
         `<span class="muted">${d.as_of || "—"}</span>`;
     }
     if (!listEl || rwaAiState.collapsed) return;
-    listEl.innerHTML = items.map((it) => {
+    // 默认仅展示有行动意义的标的（触发买点 / 接近买点 / AI 推荐仓位 > 0），避免 15 个空头观望刷屏
+    const focused = items.filter((it) =>
+      it.pb_signal === "极度超卖买点" ||
+      it.pb_signal === "触发回踩买点" ||
+      it.pb_signal === "接近买点" ||
+      (Number(it.weight_ensemble) || 0) > 0
+    );
+    const visible = rwaAiState.showAll ? items : focused;
+    if (!visible.length) {
+      listEl.innerHTML = `<div class="rwa-ai-empty">当前无触发买点或推荐持仓（${items.length} 个标的均处于观望/空头避险期，点右上角「看全部」可查明细）</div>`;
+      return;
+    }
+    listEl.innerHTML = visible.map((it) => {
       const name = String(it.symbol || "").replace("USDT", "");
       const score = it.ai_score != null ? Number(it.ai_score).toFixed(1) : "—";
       const wPct = ((Number(it.weight_ensemble) || 0) * 100).toFixed(1);
-      const isBuy = it.pb_signal === "触发回踩买点";
+      const isBuy = it.pb_signal === "触发回踩买点" || it.pb_signal === "极度超卖买点";
+      const isNear = it.pb_signal === "接近买点";
       const isWatch = it.pb_signal === "顺势观察";
-      const cls = isBuy ? "rwa-ai-pill is-buy" : (isWatch ? "rwa-ai-pill is-watch" : "rwa-ai-pill is-off");
-      const label = isBuy ? "RSI-2买点" : (isWatch ? `观察·R2:${it.rsi2 ?? "—"}` : "空头观望");
+      const isBlocked = it.pb_signal === "风控拦截";
+      const cls = isBuy ? "rwa-ai-pill is-buy" : (isNear || isWatch ? "rwa-ai-pill is-watch" : (isBlocked ? "rwa-ai-pill is-warn" : "rwa-ai-pill is-off"));
+      const label = it.pb_signal === "极度超卖买点"
+        ? "极度超卖·可加码"
+        : (isBuy ? "RSI-2买点" : (isNear ? `接近买点·R2:${it.rsi2 ?? "—"}` : (isBlocked ? "风控拦截" : (isWatch ? "顺势观察" : "空头观望"))));
       const tip = isBuy
-        ? `触发顺势回调买点 · 现价 ${it.price} · 止损 ${it.pb_stop ?? "—"} · 目标站上MA5 ${it.pb_exit_ma5 ?? "—"}`
-        : `现价 ${it.price} · 20日 ${it.ret_20d_pct >= 0 ? "+" : ""}${it.ret_20d_pct}% · 60日 ${it.ret_60d_pct >= 0 ? "+" : ""}${it.ret_60d_pct}% · RSI(2)=${it.rsi2 ?? "—"} · MA5=${it.pb_exit_ma5 ?? "—"}`;
+        ? `${it.pb_signal} · 现价 ${it.price} · 建议止损 ${it.pb_stop ?? "—"} · 目标站上MA5 ${it.pb_exit_ma5 ?? "—"}`
+        : (isBlocked
+          ? `${it.risk_reason} · 现价 ${it.price}`
+          : `现价 ${it.price} · 20日 ${it.ret_20d_pct >= 0 ? "+" : ""}${it.ret_20d_pct}% · 60日 ${it.ret_60d_pct >= 0 ? "+" : ""}${it.ret_60d_pct}% · RSI(2)=${it.rsi2 ?? "—"} · MA5=${it.pb_exit_ma5 ?? "—"}`);
       return `<button type="button" class="rwa-ai-row${isBuy ? " is-trigger" : ""}" data-rwa-sym="${it.symbol}" title="${tip}">` +
         `<span class="rwa-ai-sym">${name}</span>` +
         `<span class="rwa-ai-sc" title="Walk-Forward AI 评分 (0-100)">AI ${score}</span>` +
@@ -3284,6 +3312,13 @@
       if (ui.symbol !== prev) loadChart();
     });
   });
+  if ($("btnRwaAiAll")) {
+    $("btnRwaAiAll").addEventListener("click", () => {
+      rwaAiState.showAll = !rwaAiState.showAll;
+      if (rwaAiState.collapsed) rwaAiState.collapsed = false;
+      renderRwaAiPanel();
+    });
+  }
   if ($("btnRwaAiRefresh")) {
     $("btnRwaAiRefresh").addEventListener("click", () => loadRwaAi(true));
   }

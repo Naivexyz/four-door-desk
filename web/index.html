@@ -71,13 +71,15 @@
       <p class="pos-legend rwa-note" id="rwaNote" hidden></p>
       <section class="rwa-ai-card" id="rwaAiPanel" hidden aria-label="美股/RWA AI 评分与买点">
         <div class="rwa-ai-head">
-          <strong class="rwa-ai-title">RWA AI 评分 &amp; RSI-2 买点</strong>
+          <strong class="rwa-ai-title">美股/RWA 策略提示</strong>
           <div class="rwa-ai-actions">
+            <button type="button" id="btnRwaAiAll" class="rwa-ai-btn" title="切换仅看重点信号或全部标的">看全部</button>
             <button type="button" id="btnRwaAiRefresh" class="rwa-ai-btn" title="刷新 Yahoo 复权日线并重算 AI 评分">刷新</button>
-            <button type="button" id="btnRwaAiToggle" class="rwa-ai-btn" title="收起或展开列表">收起</button>
+            <button type="button" id="btnRwaAiToggle" class="rwa-ai-btn" title="收起或展开面板">收起</button>
           </div>
         </div>
-        <div class="rwa-ai-summary" id="rwaAiSummary">正在加载美股/RWA AI 评分…</div>
+        <div class="rwa-ai-advice" id="rwaAiAdvice">正在评估美股/RWA 市场状态…</div>
+        <div class="rwa-ai-summary" id="rwaAiSummary"></div>
         <div class="rwa-ai-list" id="rwaAiList"></div>
       </section>
       <div id="symbolList" class="symbol-list"></div>

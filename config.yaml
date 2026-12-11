@@ -99,11 +99,24 @@ panel:
 paper:
   # auto_fill=true：纸面模拟开仓（2026-12-08 店小二开启；非实盘）
   auto_fill: true
-  # 开仓依据：四道门「可交易机会」；不用旧趋势通道贴轨信号开仓
-  entry_mode: four_door
-  # 2026-12-11：美股/RWA 顺势回调 RSI-2 纸面通道（5 年样本外 179 笔胜率 68.2%、PF 1.56、回撤 5.4%）
-  # 仅对 tradfi 标的 1d 日线生效：Close > MA160 且 RSI(2) < 10 回踩做多，站上 MA5 止盈，2.5×ATR 止损
+  # 开仓模式：rwa_rsi2（纯美股/RWA 高胜率模式，停用旧四道门自动开仓，只跑验证过的美股顺势回调策略）
+  # 可选值：rwa_rsi2 / four_door / channel
+  entry_mode: rwa_rsi2
+  # 2026-12-11：美股/RWA 顺势回调 RSI-2 高胜率策略配置
+  # 5 年币安永续含资金费样本外实测（161 笔）：胜率 74.5%、盈亏因子 1.49、最大回撤 4.9%
   rwa_rsi2_enabled: true
+  rwa_rsi2:
+    risk_pct: 0.007           # 首仓以损定仓：亏到 2.5×ATR 硬止损 = 当前权益 0.7%
+    scale_in_enabled: true    # 二次加码：持仓浮亏且 RSI(2) < 5 时再加 1 笔
+    scale_in_risk_pct: 0.006  # 加码仓风险：当前权益 0.6%（单标的总风险封顶约 1.3%）
+    rsi_entry: 10.0           # 首仓触发阈值（Close > MA160 且 RSI(2) < 10 且 Close < MA5）
+    rsi_scale_in: 5.0         # 二次加码极度超卖阈值
+    stop_atr_mult: 2.5        # 硬止损距离 = 2.5×ATR(14)
+    max_hold_days: 10         # 最长持有天数
+    max_gap_pct: 0.06         # 财报/极端跳空风控：|开盘/昨收 - 1| > 6% 禁止开/加仓
+    max_drop_1d_pct: 0.10     # 单日暴跌风控：单日跌幅 > 10% 禁止接飞刀
+    max_atr_pct: 0.08         # 极端波动率风控：ATR(14)/收盘 > 8% 跳过
+    max_notional_equity_pct: 0.60  # 单笔名义上限占权益比例（防极窄止损放大名义）
   # 每笔 500U 保证金 × 3 倍杠杆 → 名义 1500 USDT；开仓占用按保证金算（可用保证金 = 权益 − Σ开仓名义/杠杆），3 倍时总名义上限 ≈ 权益×3
   order_margin_usdt: 500
   # 2026-12-09：杠杆改成配置项（默认 3，可改 5/10，改配置即生效，不用改代码）

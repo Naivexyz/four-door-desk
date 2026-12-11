@@ -750,7 +750,7 @@ class PaperLedger:
             self.sim_running = True
             return []
 
-        SUCCESS = {"买入", "开空", "卖出", "平空"}
+        SUCCESS = {"买入", "开空", "卖出", "平空", "加仓"}
 
         # 四道门：首次真正开仓前，把当前已挂「可交易机会」写入 baseline，避免开启瞬间全开
         if str(getattr(self, "entry_mode", "") or "").lower() == "four_door" and not getattr(self, "four_door_baseline_at", None):
@@ -776,14 +776,16 @@ class PaperLedger:
             # 已用 = 已出现过 / 已因资金不足跳过 / 启动前已挂 → 本轮不得再开
             self.filled_keys |= {k for k in seen if k.startswith("fd|open_")}
 
+        rwa_only_mode = str(getattr(self, "entry_mode", "") or "").lower() == "rwa_rsi2"
         decisions = []
-        if getattr(self, "rwa_rsi2_enabled", False):
+        if rwa_only_mode or getattr(self, "rwa_rsi2_enabled", False):
             decisions.extend(plan_rwa_rsi2(self, charts, now))
-        if fd_mode:
+        if fd_mode and not rwa_only_mode:
             decisions.extend(plan_four_door(self, charts, now))
-            # 通道 plan 仅保留平仓/硬止损类（开仓已被 plan 内 four_door 门禁跳过）
+            # 通道 plan 仅保留平仓/硬止损类（开仓已被 plan 内门禁跳过）
             decisions.extend(plan_paper_sim(self, signals, now))
         else:
+            # rwa_rsi2 模式下 plan_paper_sim 同样已拦截新开仓，仅负责遗留旧仓的平仓/硬止损
             decisions.extend(plan_paper_sim(self, signals, now))
 
         for dec in decisions:
@@ -803,6 +805,15 @@ class PaperLedger:
                 pos = self.positions.get(f"{dec.sig.symbol}|{dec.sig.market}")
                 if row.get("kind") == "开空":
                     _stamp_entry(pos, dec.sig)
+                    row["note"] = dec.note
+                    row["kind"] = dec.kind
+            elif dec.op == "add_long":
+                pos_key = f"{dec.sig.symbol}|{dec.sig.market}"
+                existing = self.positions.get(pos_key)
+                if not existing or self._pos_side(existing) != "long":
+                    continue
+                row = self._add_long_position(dec.sig, now, existing)
+                if row.get("kind") == "加仓":
                     row["note"] = dec.note
                     row["kind"] = dec.kind
             elif dec.op == "close_long":
@@ -959,7 +970,9 @@ class PaperLedger:
         skip_kind = "买入跳过" if side == "long" else "卖出跳过"
         if margin_mode:
             lev = self._pos_leverage()
-            target_notional = max(0.0, float(self.order_margin_usdt) * lev)
+            # 2026-12-11：支持以损定仓动态名义（如 rwa_rsi2 按 2.5×ATR 止损距离反推）
+            risk_notional = float((sig.extras or {}).get("risk_notional_usdt") or 0.0)
+            target_notional = risk_notional if risk_notional > 0 else max(0.0, float(self.order_margin_usdt) * lev)
             avail_m = self.available_margin()
             need_m = target_notional / lev + target_notional * float(self.taker_fee_rate)
             if target_notional < 1.0 or avail_m + 1e-9 < need_m:
@@ -978,7 +991,8 @@ class PaperLedger:
                 )
             notional_cap = target_notional
         else:
-            notional_cap = min(equity_cap, max(0.0, float(self.cash)))
+            risk_notional = float((sig.extras or {}).get("risk_notional_usdt") or 0.0)
+            notional_cap = min(risk_notional if risk_notional > 0 else equity_cap, max(0.0, float(self.cash)))
             if notional_cap < 1.0:
                 return self._row(
                     sig,
@@ -1082,6 +1096,67 @@ class PaperLedger:
             notional=notional,
             pnl=None,
             note=_trade_note(sig, f"{opened}；fee={fee:.4f} slip={self.slippage_bps}bps"),
+            fill_price=price,
+            fee=fee,
+        )
+
+    def _add_long_position(self, sig: Signal, now: str, existing: dict[str, Any]) -> dict[str, Any]:
+        """对已有纸面多单执行一次二次加码（如美股 RSI-2 < 5 极度超卖低吸），重算加权入场均价。"""
+        ex = sig.extras if isinstance(getattr(sig, "extras", None), dict) else {}
+        risk_notional = float(ex.get("risk_notional_usdt") or 0.0)
+        lev = self._pos_leverage(existing)
+        margin_mode = (
+            getattr(self, "order_margin_usdt", None) is not None
+            and getattr(self, "leverage", None) is not None
+        )
+        target_notional = risk_notional if risk_notional > 0 else (
+            max(0.0, float(self.order_margin_usdt) * lev) if margin_mode else max(0.0, float(self.equity()) * float(self.trade_fraction))
+        )
+        if target_notional < 1.0:
+            return self._row(sig, now, kind="加仓跳过", qty=0.0, notional=0.0, pnl=None, note="未成交：加仓名义过小")
+        if margin_mode:
+            need_m = target_notional / lev + target_notional * float(self.taker_fee_rate)
+            if self.available_margin() + 1e-9 < need_m:
+                return self._row(sig, now, kind="加仓跳过", qty=0.0, notional=0.0, pnl=None,
+                                 note=f"未成交：加仓可用保证金不足（需 {need_m:.2f}U）")
+        price = self._fill_price(sig, is_buy=True)
+        if price <= 0:
+            return self._row(sig, now, kind="加仓跳过", qty=0.0, notional=0.0, pnl=None, note="未成交：无有效实时价")
+        raw_qty = target_notional / price
+        qty, _flt = round_qty_for_paper(sig.market, sig.symbol, raw_qty)
+        ok, why, meta = validate_order_notional(sig.market, sig.symbol, qty, price)
+        if not ok:
+            return self._row(sig, now, kind="加仓跳过", qty=0.0, notional=0.0, pnl=None, note=f"未成交：过滤器不满足（{why}）")
+        qty = float(meta.get("qty_rounded") or qty)
+        notional = qty * price
+        fee = self._fee(notional)
+        if margin_mode:
+            if self.available_margin() + 1e-9 < notional / lev + fee:
+                return self._row(sig, now, kind="加仓跳过", qty=0.0, notional=0.0, pnl=None, note="未成交：取整后保证金不足")
+        elif float(self.cash) + 1e-9 < notional + fee:
+            return self._row(sig, now, kind="加仓跳过", qty=0.0, notional=0.0, pnl=None, note="未成交：现金不足")
+
+        old_qty = float(existing.get("qty") or 0.0)
+        old_entry = float(existing.get("entry_price") or price)
+        new_qty = old_qty + qty
+        new_entry = (old_qty * old_entry + qty * price) / new_qty if new_qty > 0 else price
+        self.cash = float(self.cash) - notional - fee
+        self.fees_paid = float(self.fees_paid) + fee
+        existing["qty"] = new_qty
+        existing["entry_price"] = new_entry
+        existing["entry_fee"] = float(existing.get("entry_fee") or 0.0) + fee
+        if "margin_usdt" in existing:
+            existing["margin_usdt"] = float(existing.get("margin_usdt") or 0.0) + notional / lev
+        existing["rwa_scaled_in"] = True
+        existing["rwa_add_time"] = now
+        return self._row(
+            sig,
+            now,
+            kind="加仓",
+            qty=qty,
+            notional=notional,
+            pnl=None,
+            note=_trade_note(sig, f"纸面已加仓；均价 {old_entry:.4g}→{new_entry:.4g}，fee={fee:.4f}"),
             fill_price=price,
             fee=fee,
         )

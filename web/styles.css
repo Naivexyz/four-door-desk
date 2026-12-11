@@ -2546,4 +2546,24 @@ html[data-theme="dark"] .oi-badge.na { background: rgba(40, 44, 56, 0.8); color:
 }
 .rwa-ai-pill.is-buy { background: var(--buy); color: #fff; font-weight: 600; }
 .rwa-ai-pill.is-watch { background: var(--mint-bg); color: var(--mint-deep); }
+.rwa-ai-pill.is-warn { background: var(--sell-bg); color: var(--sell); }
 .rwa-ai-pill.is-off { background: var(--watch-bg); color: var(--muted); }
+.rwa-ai-advice {
+  font-size: 11px;
+  line-height: 1.45;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 7px;
+  background: var(--watch-bg);
+  color: var(--ink);
+  border-left: 3px solid var(--muted);
+}
+.rwa-ai-advice.is-buy { background: var(--buy-bg); border-left-color: var(--buy); color: var(--mint-deep); font-weight: 600; }
+.rwa-ai-advice.is-watch { background: var(--mint-bg); border-left-color: var(--mint); }
+.rwa-ai-advice.is-bear { background: var(--sell-bg); border-left-color: var(--sell); }
+.rwa-ai-empty {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 6px 4px;
+  line-height: 1.45;
+}

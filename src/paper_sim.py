@@ -658,15 +658,35 @@ def plan_four_door(ledger: "PaperLedger", charts: dict[str, Any] | None, now: st
     return decisions
 
 
+def _rwa_rsi2_cfg(ledger: "PaperLedger") -> dict[str, Any]:
+    paper = ((getattr(ledger, "cfg", None) or {}).get("paper") or {})
+    sub = paper.get("rwa_rsi2") or {}
+    return {
+        "risk_pct": float(sub.get("risk_pct", 0.007) or 0.007),
+        "scale_in_enabled": bool(sub.get("scale_in_enabled", True)),
+        "scale_in_risk_pct": float(sub.get("scale_in_risk_pct", 0.006) or 0.006),
+        "rsi_entry": float(sub.get("rsi_entry", 10.0) or 10.0),
+        "rsi_scale_in": float(sub.get("rsi_scale_in", 5.0) or 5.0),
+        "stop_atr_mult": float(sub.get("stop_atr_mult", 2.5) or 2.5),
+        "max_hold_days": int(sub.get("max_hold_days", 10) or 10),
+        "max_gap_pct": float(sub.get("max_gap_pct", 0.06) or 0.06),
+        "max_drop_1d_pct": float(sub.get("max_drop_1d_pct", 0.10) or 0.10),
+        "max_atr_pct": float(sub.get("max_atr_pct", 0.08) or 0.08),
+        "max_notional_equity_pct": float(sub.get("max_notional_equity_pct", 0.60) or 0.60),
+    }
+
+
 def plan_rwa_rsi2(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str) -> list[Decision]:
-    """美股/RWA 顺势回调 RSI-2 纸面规划（2026-12-11 新增）。
+    """美股/RWA 顺势回调 RSI-2 高胜率纸面规划（2026-12-11 升级版）。
 
     仅作用于 category == 'tradfi' 且 interval == '1d' 的已收盘日线：
-      - 开仓（做多）：Close > MA160 且 RSI(2) < 10 且 Close < MA5；
-        硬止损 = 入场价 - 2.5×ATR(14)（sim_entry_width 设为 5×ATR，使实时硬止损自然对齐）。
+      - 极端跳空/财报暴雷风控：|开盘/昨收 - 1| > 6% 或 单日跌 > 10% 或 ATR% > 8% 禁止开/加仓；
+      - 首仓（以损定仓 0.7% 风险）：Close > MA160 且 RSI(2) < 10 且 Close < MA5；
+        硬止损 = 入场价 - 2.5×ATR(14)，动态名义 = 权益 × 0.7% / (止损距离 / 入场价)；
+      - 二次加码（0.6% 风险，最多 1 次）：已持有且未加过仓、收盘低于均价、RSI(2) < 5、仍在 MA160 上方；
       - 平仓（只管 entry_source == 'rwa_rsi2' 仓位）：
-        1) 日线收盘站上 MA5 → 止盈平多；
-        2) 日线低点触及或跌破止损价 → 硬止损平多；
+        1) 日线低点触及或跌破止损价 → 硬止损平多；
+        2) 日线收盘站上 MA5 → 止盈平多；
         3) 持仓满 10 个日线周期 → 超时平多。
     """
     if not charts:
@@ -677,19 +697,23 @@ def plan_rwa_rsi2(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str
     from .indicators import atr as _atr_s, rsi as _rsi_s
     from .opportunity import _closed_candles
 
+    rc = _rwa_rsi2_cfg(ledger)
     tz = ZoneInfo("Asia/Shanghai")
     decisions: list[Decision] = []
     used_keys: set[str] = set()
     max_pos, max_notional = _fd_position_caps(ledger)
-    margin = _num(getattr(ledger, "order_margin_usdt", None))
-    lev = _num(getattr(ledger, "leverage", None))
-    per_trade_notional = margin * lev if margin > 0 and lev > 0 else 1500.0
+    try:
+        equity = float(ledger.equity()) if hasattr(ledger, "equity") else float(getattr(ledger, "initial_cash", 10000.0))
+    except Exception:
+        equity = float(getattr(ledger, "initial_cash", 10000.0))
+    equity = max(0.0, equity)
     open_count = len(getattr(ledger, "positions", None) or {})
     try:
         open_notional = float(ledger.open_entry_notional())
     except Exception:
         open_notional = 0.0
     opened_now = 0
+    added_notional_now = 0.0
 
     for chart in charts.values():
         if not isinstance(chart, dict):
@@ -705,11 +729,14 @@ def plan_rwa_rsi2(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str
             continue
         df = pd.DataFrame(bars)
         close_s = df["close"].astype(float)
+        open_s = df["open"].astype(float)
         ma160 = float(close_s.rolling(160).mean().iloc[-1])
         ma5 = float(close_s.rolling(5).mean().iloc[-1])
         rsi2 = float(_rsi_s(close_s, 2).iloc[-1])
         atr14 = float(_atr_s(df, 14).iloc[-1])
         last_close = float(close_s.iloc[-1])
+        prev_close = float(close_s.iloc[-2])
+        last_open = float(open_s.iloc[-1])
         last_low = float(df["low"].astype(float).iloc[-1])
         last_t = int(bars[-1]["time"])
         bar_time = datetime.fromtimestamp(last_t, tz).strftime("%Y-%m-%d %H:%M")
@@ -718,11 +745,22 @@ def plan_rwa_rsi2(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str
         pos_key = _pos_key(symbol, market)
         existing = ledger.positions.get(pos_key)
 
-        # —— 已持有的 rwa_rsi2 多单：止损 / 站上 MA5 止盈 / 超时 ——
+        # 财报/极端跳空与高波动风控检查
+        gap_pct = abs(last_open / prev_close - 1.0) if prev_close > 0 else 0.0
+        ret1_pct = (last_close / prev_close - 1.0) if prev_close > 0 else 0.0
+        atr_pct = (atr14 / last_close) if last_close > 0 else 1.0
+        risk_blocked = (
+            gap_pct > rc["max_gap_pct"]
+            or ret1_pct < -rc["max_drop_1d_pct"]
+            or atr_pct > rc["max_atr_pct"]
+        )
+
+        # —— 已持有的 rwa_rsi2 多单：止损 / 站上 MA5 止盈 / 超时 / 二次加码 ——
         if existing and str(existing.get("entry_source") or "") == "rwa_rsi2":
             if ledger._pos_side(existing) != "long":
                 continue
             stop_px = _num(existing.get("rwa_stop_price"))
+            entry_px = _num(existing.get("entry_price"))
             entry_bar_t = int(_num(existing.get("rwa_entry_bar_ts"), 0))
             bars_held = int((last_t - entry_bar_t) // 86400) if entry_bar_t > 0 and last_t > entry_bar_t else 0
             exit_reason = ""
@@ -732,7 +770,7 @@ def plan_rwa_rsi2(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str
                 fill_px = stop_px
             elif ma5 == ma5 and last_close > ma5 and bars_held >= 1:
                 exit_reason = f"美股RSI-2站上MA5止盈（收盘 {last_close:.4g} > MA5 {ma5:.4g}）"
-            elif bars_held >= 10:
+            elif bars_held >= rc["max_hold_days"]:
                 exit_reason = f"美股RSI-2持仓满{bars_held}天超时平仓"
             if exit_reason:
                 fk = f"rwa_rsi2|close_long|{symbol}|{market}|1d|{bar_time}"
@@ -745,42 +783,97 @@ def plan_rwa_rsi2(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str
                     used_keys.add(fk)
                     decisions.append(Decision(fk, "close_long", sig, fill_px or last_close,
                                               f"{exit_reason}。纸面已平多", "卖出", fill_price=fill_px))
+                continue
+
+            # 二次加码检查：未加过仓、价格低于持仓均价、极度超卖 RSI(2)<5、仍在 MA160 上方、无暴雷跳空
+            if (
+                rc["scale_in_enabled"]
+                and not bool(existing.get("rwa_scaled_in"))
+                and not risk_blocked
+                and bars_held >= 1
+                and entry_px > 0 and last_close < entry_px
+                and ma160 == ma160 and last_close > ma160
+                and rsi2 == rsi2 and rsi2 < rc["rsi_scale_in"]
+                and atr14 == atr14 and atr14 > 0
+            ):
+                fk_add = f"rwa_rsi2|add_long|{symbol}|{market}|1d|{bar_time}"
+                if fk_add not in ledger.filled_keys and fk_add not in used_keys:
+                    dist2 = max(last_close - stop_px, atr14) if stop_px > 0 else rc["stop_atr_mult"] * atr14
+                    stop_pct2 = dist2 / last_close
+                    notional2 = min(
+                        equity * rc["scale_in_risk_pct"] / max(stop_pct2, 1e-4),
+                        equity * 0.40,
+                    )
+                    if notional2 >= 10.0 and open_notional + added_notional_now + notional2 <= max_notional + 1e-9:
+                        why_add = (
+                            f"美股RSI-2二次加码（极度超卖RSI2={rsi2:.1f}<{rc['rsi_scale_in']:.0f}，"
+                            f"低于均价{entry_px:.4g}，以损定仓{notional2:.0f}U）"
+                        )
+                        sig_add = Signal(
+                            action="该买", symbol=symbol, market=market, interval="1d",
+                            price=last_close, bar_time=bar_time, reasons=[why_add],
+                            extras={
+                                "entry_source": "rwa_rsi2",
+                                "risk_notional_usdt": round(notional2, 2),
+                                "rwa_rsi2": round(rsi2, 2),
+                            },
+                        )
+                        used_keys.add(fk_add)
+                        added_notional_now += notional2
+                        decisions.append(Decision(fk_add, "add_long", sig_add, last_close,
+                                                  f"{why_add}。纸面已加仓", "加仓"))
             continue
 
-        # —— 空仓：检查顺势回调 RSI-2 买点 ——
+        # —— 空仓：检查顺势回调 RSI-2 首仓买点 ——
         if existing:
+            continue
+        if risk_blocked:
             continue
         if not (ma160 == ma160 and ma5 == ma5 and rsi2 == rsi2 and atr14 == atr14 and atr14 > 0):
             continue
-        if not (last_close > ma160 and rsi2 < 10.0 and last_close < ma5):
+        if not (last_close > ma160 and rsi2 < rc["rsi_entry"] and last_close < ma5):
             continue
         fk = f"rwa_rsi2|open_long|{symbol}|{market}|1d|{bar_time}"
         if fk in ledger.filled_keys or fk in used_keys:
             continue
         if open_count + opened_now >= max_pos:
             continue
-        if open_notional + per_trade_notional * (opened_now + 1) > max_notional + 1e-9:
-            continue
-        stop_px = last_close - 2.5 * atr14
+        stop_dist = rc["stop_atr_mult"] * atr14
+        stop_px = last_close - stop_dist
         if stop_px <= 0:
+            continue
+        # 以损定仓：单笔亏到 2.5×ATR 止损 = 权益 × risk_pct（0.7%），名义封顶权益 60%
+        stop_pct = stop_dist / last_close
+        risk_notional = min(
+            equity * rc["risk_pct"] / max(stop_pct, 1e-4),
+            equity * rc["max_notional_equity_pct"],
+        )
+        if risk_notional < 10.0:
+            continue
+        if open_notional + added_notional_now + risk_notional > max_notional + 1e-9:
             continue
         extras = {
             "sim_entry_regime": "rwa_rsi2",
             "sim_entry_structure": "rwa_rsi2",
             "entry_source": "rwa_rsi2",
             "entry_atr": atr14,
-            "sim_entry_width": 5.0 * atr14,  # HALF_WIDTH_K=0.5 -> 实时硬止损 2.5×ATR
+            "sim_entry_width": 2.0 * stop_dist,  # HALF_WIDTH_K=0.5 -> 实时硬止损 2.5×ATR
             "rwa_stop_price": stop_px,
             "rwa_entry_bar_ts": last_t,
             "rwa_rsi2": round(rsi2, 2),
+            "risk_notional_usdt": round(risk_notional, 2),
         }
-        why = f"美股顺势回调RSI-2（收盘{last_close:.4g}>MA160 {ma160:.4g}，RSI2={rsi2:.1f}<10，止损{stop_px:.4g}，目标站上MA5 {ma5:.4g}）"
+        why = (
+            f"美股顺势回调RSI-2（收盘{last_close:.4g}>MA160 {ma160:.4g}，RSI2={rsi2:.1f}<{rc['rsi_entry']:.0f}，"
+            f"以损定仓{risk_notional:.0f}U，止损{stop_px:.4g}，目标MA5 {ma5:.4g}）"
+        )
         sig = Signal(
             action="该买", symbol=symbol, market=market, interval="1d",
             price=last_close, bar_time=bar_time, reasons=[why], extras=extras,
         )
         used_keys.add(fk)
         opened_now += 1
+        added_notional_now += risk_notional
         decisions.append(Decision(fk, "open_long", sig, last_close, f"{why}。纸面已开多", "买入"))
     return decisions
 
@@ -1014,8 +1107,8 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
     allow_short = bool(ALLOW_REVERSE_SHORT)
     ledger.allow_reverse_short = allow_short
     fd_trail_mult, fd_no_channel_bars = _fd_exit_cfg(ledger)
-    # entry_mode four_door：跳过通道开仓；平仓/硬止损仍走本函数与 live hard stop
-    four_door_mode = str(getattr(ledger, "entry_mode", "") or "").lower() == "four_door"
+    # entry_mode four_door / rwa_rsi2：跳过通道开仓；平仓/硬止损仍走本函数与 live hard stop
+    block_channel_open = str(getattr(ledger, "entry_mode", "") or "").lower() in ("four_door", "rwa_rsi2")
 
     by_key: dict[str, list[Signal]] = {}
     for sig in signals:
@@ -1032,7 +1125,7 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
     used_keys: set[str] = set()
 
     def accept(dec: Decision) -> None:
-        if four_door_mode and dec.op in ("open_long", "open_short"):
+        if block_channel_open and dec.op in ("open_long", "open_short"):
             return
         if dec.fill_key in ledger.filled_keys or dec.fill_key in used_keys:
             return
