@@ -124,8 +124,7 @@ def test_universe_counts_and_plan_rwa_rsi2():
     assert len(cfg["universe"]["tradfi"]) == 30
     assert cfg["universe_filters"]["top_n_crypto"] == 15
     assert cfg["universe_filters"]["top_n_tradfi"] == 30
-    assert cfg["paper"]["entry_mode"] == "rwa_rsi2"
-    assert cfg["paper"]["rwa_rsi2_enabled"] is True
+    assert cfg["paper"]["entry_mode"] == "spec_combo"
     assert cfg["paper"]["rwa_rsi2"]["scale_in_enabled"] is True
 
     # 构造一根触发 RSI-2 顺势回调的 tradfi 1d 图表（长期上涨后最后 2 天小幅回调，仍站上 MA160，无暴雷跳空）
@@ -148,7 +147,7 @@ def test_universe_counts_and_plan_rwa_rsi2():
     gap_candles[-1]["open"] = gap_candles[-2]["close"] * 0.92  # -8% 跳空暴雷
     with tempfile.TemporaryDirectory() as td:
         test_cfg = dict(cfg)
-        test_cfg["paper"] = dict(cfg["paper"], ledger_path=str(Path(td) / "ledger.json"))
+        test_cfg["paper"] = dict(cfg["paper"], entry_mode="rwa_rsi2", rwa_rsi2_enabled=True, ledger_path=str(Path(td) / "ledger.json"))
         ledger = PaperLedger(test_cfg)
         chart_gap = {"symbol": "NVDAUSDT", "market": "futures_um", "category": "tradfi", "interval": "1d", "candles": gap_candles}
         assert plan_rwa_rsi2(ledger, {"k": chart_gap}, "2026-12-11 20:00") == []

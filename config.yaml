@@ -99,12 +99,18 @@ panel:
 paper:
   # auto_fill=true：纸面模拟开仓（2026-12-08 店小二开启；非实盘）
   auto_fill: true
-  # 开仓模式：rwa_rsi2（纯美股/RWA 高胜率模式，停用旧四道门自动开仓，只跑验证过的美股顺势回调策略）
-  # 可选值：rwa_rsi2 / four_door / channel
-  entry_mode: rwa_rsi2
-  # 2026-12-11：美股/RWA 顺势回调 RSI-2 高胜率策略配置
-  # 5 年币安永续含资金费样本外实测（161 笔）：胜率 74.5%、盈亏因子 1.49、最大回撤 4.9%
-  rwa_rsi2_enabled: true
+  # 开仓模式：spec_combo（全能投机组合：1h EMA9/26 + 4h Donchian 20/10 + 4h 三重共振，多空双向，以损定仓 1%）
+  # 彻底停用无效的旧四道门与旧通道自动开仓，只跑经 2 年样本外实测大赚的 3 套美股/RWA 技术指标主力策略
+  # 可选值：spec_combo / rwa_rsi2 / four_door / channel
+  entry_mode: spec_combo
+  spec_combo:
+    risk_pct: 0.01            # 每笔以损定仓风险 = 当前权益 1.0%
+    stop_atr_mult: 2.0        # 初始硬止损 = 2.0×ATR(14)
+    trail_atr_mult: 2.5       # 追踪止盈回撤 = 2.5×ATR(14)（EMA9/26 与三重共振用）
+    max_notional_equity_pct: 0.60
+    only_tradfi: true         # 只做 RWA(美股/ETF/黄金等) 合约，不做币圈山寨
+  # 美股/RWA 顺势回调 RSI-2 独立模式（默认关闭，避免与全能投机组合混仓；切 entry_mode: rwa_rsi2 或改 true 可启用）
+  rwa_rsi2_enabled: false
   rwa_rsi2:
     risk_pct: 0.007           # 首仓以损定仓：亏到 2.5×ATR 硬止损 = 当前权益 0.7%
     scale_in_enabled: true    # 二次加码：持仓浮亏且 RSI(2) < 5 时再加 1 笔

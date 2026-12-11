@@ -15,8 +15,9 @@ from .indicators import atr, ema, macd, rsi
 MAX_MARKERS = 48
 R_MULT = 1.5
 
-# 暂时只开放四项（店小二 t1879u）；其余仍留在 STRATEGIES 里，enabled=False 即可再打开。
-ACTIVE_STRATEGY_IDS = ("channel_local", "macd_cross", "ema_cross", "ema120_daily")
+# 2026-12-11：精简图表策略切换栏，只保留趋势通道看盘 + 全能投机组合核心指标（EMA9/26、Donchian、Supertrend）
+# 早期无效的 macd_cross / ema120_daily 留在 STRATEGIES 里但不占主栏
+ACTIVE_STRATEGY_IDS = ("channel_local", "ema_cross", "donchian", "supertrend")
 # 2026-12-09：EMA9/26 交叉升为第二方向投票者（带 EMA200 趋势过滤；
 # 没选 MACD——假信号多，也没选高一级通道方向——共振判定只拿到本周期一张图）。
 # MACD / 日EMA120 仍只做对照与质量参考，不单独定买卖方向。

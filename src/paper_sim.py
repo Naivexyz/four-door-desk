@@ -1107,8 +1107,8 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
     allow_short = bool(ALLOW_REVERSE_SHORT)
     ledger.allow_reverse_short = allow_short
     fd_trail_mult, fd_no_channel_bars = _fd_exit_cfg(ledger)
-    # entry_mode four_door / rwa_rsi2：跳过通道开仓；平仓/硬止损仍走本函数与 live hard stop
-    block_channel_open = str(getattr(ledger, "entry_mode", "") or "").lower() in ("four_door", "rwa_rsi2")
+    # entry_mode four_door / rwa_rsi2 / spec_combo：跳过通道开仓；平仓/硬止损仍走本函数与 live hard stop
+    block_channel_open = str(getattr(ledger, "entry_mode", "") or "").lower() in ("four_door", "rwa_rsi2", "spec_combo")
 
     by_key: dict[str, list[Signal]] = {}
     for sig in signals:
@@ -1134,8 +1134,8 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
 
     for pos_key, sigs in by_key.items():
         existing = ledger.positions.get(pos_key)
-        if existing and str(existing.get("entry_source") or "") == "rwa_rsi2":
-            # 美股/RWA 顺势回调 RSI-2 仓位由 plan_rwa_rsi2 独立管理出场（站上 MA5 / 2.5×ATR 硬止损 / 超时）
+        if existing and str(existing.get("entry_source") or "") in ("rwa_rsi2", "spec_combo"):
+            # 美股/RWA 专属策略仓位由各自引擎独立管理出场，不被旧通道/四道门逻辑误平
             continue
         side = ledger._pos_side(existing) if existing else ""
         sigs = _prefer(sigs)

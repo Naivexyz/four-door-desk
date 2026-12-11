@@ -782,6 +782,15 @@ def create_app(state: DeskState) -> FastAPI:
                 continue
         return evaluate_rwa_live(data)
 
+    @app.get("/api/spec_signals")
+    def api_spec_signals():
+        """全能投机组合（1h EMA9/26 + 4h Donchian 20/10 + 4h 三重共振）实时触发信号列表。"""
+        from .spec_combo import scan_spec_signals
+
+        with state.lock:
+            charts = getattr(state.bundle, "charts", None) if state.bundle else None
+        return scan_spec_signals(charts, only_tradfi=True)
+
     @app.get("/api/alpha/defaults")
     def api_alpha_defaults():
         return {"prompt": DEFAULT_PROMPT, "engine": "local-rules"}

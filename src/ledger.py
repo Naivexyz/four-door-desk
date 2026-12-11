@@ -737,8 +737,12 @@ class PaperLedger:
             # 2026-12-09：入场时刻 ATR（供硬止损 max(区宽半宽, 1×ATR) 与备用出场追踪止损用）
             if ex.get("entry_atr") is not None:
                 pos["entry_atr"] = ex.get("entry_atr")
-            # 2026-12-11：美股/RWA RSI-2 顺势回调字段落盘
-            for k in ("entry_source", "rwa_stop_price", "rwa_entry_bar_ts", "rwa_rsi2"):
+            # 2026-12-11：美股/RWA 策略（rwa_rsi2 / spec_combo）字段落盘
+            for k in (
+                "entry_source", "rwa_stop_price", "rwa_entry_bar_ts", "rwa_rsi2",
+                "spec_strategy", "spec_strategy_name", "spec_exit_mode",
+                "spec_stop_price", "spec_entry_bar_ts", "spec_extreme",
+            ):
                 if ex.get(k) is not None:
                     pos[k] = ex.get(k)
             pos["pending_bar"] = None
@@ -776,16 +780,21 @@ class PaperLedger:
             # 已用 = 已出现过 / 已因资金不足跳过 / 启动前已挂 → 本轮不得再开
             self.filled_keys |= {k for k in seen if k.startswith("fd|open_")}
 
-        rwa_only_mode = str(getattr(self, "entry_mode", "") or "").lower() == "rwa_rsi2"
+        mode_low = str(getattr(self, "entry_mode", "") or "").lower()
+        spec_only_mode = mode_low == "spec_combo"
+        rwa_only_mode = mode_low == "rwa_rsi2"
         decisions = []
+        if spec_only_mode:
+            from .spec_combo import plan_spec_combo
+            decisions.extend(plan_spec_combo(self, charts, now))
         if rwa_only_mode or getattr(self, "rwa_rsi2_enabled", False):
             decisions.extend(plan_rwa_rsi2(self, charts, now))
-        if fd_mode and not rwa_only_mode:
+        if fd_mode and not rwa_only_mode and not spec_only_mode:
             decisions.extend(plan_four_door(self, charts, now))
             # 通道 plan 仅保留平仓/硬止损类（开仓已被 plan 内门禁跳过）
             decisions.extend(plan_paper_sim(self, signals, now))
         else:
-            # rwa_rsi2 模式下 plan_paper_sim 同样已拦截新开仓，仅负责遗留旧仓的平仓/硬止损
+            # spec_combo / rwa_rsi2 模式下 plan_paper_sim 同样已拦截新开仓，仅负责遗留旧仓的平仓/硬止损
             decisions.extend(plan_paper_sim(self, signals, now))
 
         for dec in decisions:

@@ -154,16 +154,28 @@
           </div>
         </div>
         <div class="side-col">
-          <aside class="reco-card tile" id="recoCard" data-tile="recoCard">
+          <aside class="reco-card tile spec-combo-card" id="specComboCard" data-tile="specComboCard">
             <div class="tile-bar" data-tile-drag>
               <span class="tile-grip" aria-hidden="true"></span>
-              <p class="label">四道门机会 <small>日内 / 波段 · 只读</small></p>
+              <p class="label">全能投机组合 <small>RWA 主力引擎 · 以损定仓 1%</small></p>
+            </div>
+            <div class="spec-strat-list" id="specStratList"></div>
+            <div class="spec-sig-head">
+              <strong>当前触发信号</strong>
+              <span id="specSigCount" class="muted">扫描中…</span>
+            </div>
+            <div id="specSigList" class="spec-sig-list"></div>
+          </aside>
+          <aside class="reco-card tile" id="recoCard" data-tile="recoCard" hidden>
+            <div class="tile-bar" data-tile-drag>
+              <span class="tile-grip" aria-hidden="true"></span>
+              <p class="label">四道门机会 <small>旧版已停用</small></p>
             </div>
             <div id="recoAction" class="reco-action watch fd-status opp-wait">读取中</div>
             <p id="recoHeadline" class="reco-headline">正在按四道门计算机会…</p>
             <div id="recoItems" class="reco-items"></div>
           </aside>
-          <section class="radar-card tile" id="radarCard" data-tile="radarCard">
+          <section class="radar-card tile" id="radarCard" data-tile="radarCard" hidden>
             <div class="radar-head tile-bar" data-tile-drag>
               <span class="tile-grip" aria-hidden="true"></span>
               <div class="tile-bar-text">
@@ -213,7 +225,7 @@
 
       <section class="lower" id="lowerSplit" hidden></section>
       </div>
-      <section class="opp-row" id="opportunityRow">
+      <section class="opp-row" id="opportunityRow" hidden>
         <div class="table-card opp-card" id="opportunityCard">
           <div class="opp-head">
             <h2>四道门机会 <small>完整列表 · 定周期 → 看趋势 → 关键位 → 信号 · 策略组展示 · 只读不下单 · 日常请看右侧工作列表</small></h2>

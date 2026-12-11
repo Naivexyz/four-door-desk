@@ -2567,3 +2567,88 @@ html[data-theme="dark"] .oi-badge.na { background: rgba(40, 44, 56, 0.8); color:
   padding: 6px 4px;
   line-height: 1.45;
 }
+/* 2026-12-11：全能投机组合主力策略看板 */
+.spec-strat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.spec-strat-item {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--watch-bg);
+  border-left: 3px solid var(--mint);
+}
+.spec-strat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.spec-strat-iv {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--mint-bg);
+  color: var(--mint-deep);
+}
+.spec-strat-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.spec-sig-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  padding: 6px 0 4px;
+  border-top: 1px dashed var(--line);
+}
+.spec-sig-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.spec-sig-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.spec-sig-row:hover { border-color: var(--mint); background: var(--watch-bg); }
+.spec-sig-row.is-long { border-left: 3px solid var(--buy); }
+.spec-sig-row.is-short { border-left: 3px solid var(--sell); }
+.spec-sig-r1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.spec-sig-r1 b { font-weight: 700; }
+.spec-sig-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: auto;
+}
+.spec-sig-pill.is-long { background: var(--buy); color: #fff; }
+.spec-sig-pill.is-short { background: var(--sell); color: #fff; }
+.spec-sig-r2 {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

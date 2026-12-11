@@ -4948,6 +4948,54 @@
       // 不滚动整页，保留顶栏周期按钮可见
     });
   }
+  // 2026-12-11：全能投机组合主力策略看板（/api/spec_signals）
+  async function loadSpecSignals() {
+    const stratEl = $("specStratList");
+    const listEl = $("specSigList");
+    const cntEl = $("specSigCount");
+    if (!stratEl || !listEl) return;
+    try {
+      const res = await fetch("/api/spec_signals", { cache: "no-store" });
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      const strats = Array.isArray(data.strategies) ? data.strategies : [];
+      stratEl.innerHTML = strats.map((s) =>
+        `<div class="spec-strat-item">` +
+          `<div class="spec-strat-top"><span>${s.name}</span><span class="spec-strat-iv">${s.interval}</span></div>` +
+          `<div class="spec-strat-sub">${s.backtest}</div>` +
+        `</div>`
+      ).join("");
+      const sigs = Array.isArray(data.signals) ? data.signals : [];
+      if (cntEl) cntEl.textContent = sigs.length ? `${sigs.length} 个信号` : `已扫 ${data.scanned_charts || 0} 图 · 暂无新信号`;
+      if (!sigs.length) {
+        listEl.innerHTML = `<div class="rwa-ai-empty">当前无新触发的 1h/4h RWA 投机信号，系统每分钟自动盯盘，触发即自动纸面开仓。</div>`;
+        return;
+      }
+      listEl.innerHTML = sigs.map((x) => {
+        const cls = x.side === "long" ? "is-long" : "is-short";
+        return `<button type="button" class="spec-sig-row ${cls}" data-sym="${x.symbol}" data-iv="${x.interval}">` +
+          `<div class="spec-sig-r1"><b>${x.name}</b><span>${x.interval} · ${x.strategy_name}</span><span class="spec-sig-pill ${cls}">${x.side_cn}</span></div>` +
+          `<div class="spec-sig-r2">现价 ${x.price} · 止损 ${x.stop_price} · ${x.exit_mode}</div>` +
+        `</button>`;
+      }).join("");
+      listEl.querySelectorAll(".spec-sig-row").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const sym = btn.getAttribute("data-sym");
+          const iv = btn.getAttribute("data-iv");
+          if (sym) ui.symbol = sym;
+          if (iv) ui.interval = iv;
+          ui.chartMarket = "futures_um";
+          highlightTabs();
+          renderSymbolList();
+          loadChart();
+        });
+      });
+    } catch (_err) {
+      if (cntEl) cntEl.textContent = "待本轮扫描完成";
+    }
+  }
+  setInterval(() => loadSpecSignals(), 30000);
+  setTimeout(() => loadSpecSignals(), 1200);
   setInterval(() => loadOpportunities(false), 30000);
   setTimeout(() => loadOpportunities(true), 1500);
 })();
