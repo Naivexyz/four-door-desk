@@ -119,8 +119,9 @@ class LiveFeed:
     ) -> dict[str, float]:
         """公开 ticker 拉一遍最新价（无 API Key，不下单），并写入内存报价。
 
-        部分网络上 fapi.binance.com 会 418，此时改走 fapi1/2/3；仍失败则用同名现货价，
-        再对缺口品种用 1 分钟 K 线收盘价补齐。
+        部分网络上 fapi.binance.com 会 418，此时改走 fapi1/2/3 合约镜像；
+        严禁用同名现货价顶替合约价（如现货旧币 ANTUSDT=7.407 与 TradFi 合约 ANTUSDT≈117 同名异物），
+        缺口品种改用同市场 1 分钟 K 线收盘价 / 离线种子补齐。
         """
         session = requests.Session()
         session.headers.update(_SESSION_HEADERS)
@@ -405,18 +406,15 @@ class LiveFeed:
             return
         data = None
         if time.monotonic() >= self._fut_ticker_block_until:
-            # 主站 418 时不要连打 fapi1/2/3 全市场 ticker，否则 0.6s 兜底会把镜像打到 429
-            data = self._http_json(session, FUT_TICKER_URLS[:1], params, block_on_ban=True)
+            # 仅在合约 ticker 接口间回退，严禁用 SPOT_TICKER_URLS 冒充 futures_um
+            # （币安现货与 TradFi/RWA 合约存在同名异物，如现货退市旧币 ANTUSDT=7.407 vs 合约 ANTUSDT≈117）
+            data = self._http_json(session, FUT_TICKER_URLS, params, block_on_ban=True)
         if data is not None:
             rows = data if isinstance(data, list) else [data]
             self._apply_ticker_rows(rows, "futures_um", now)
             return
-        # fapi 不可用：用同名现货最新价作为合约标记价兜底（公开接口，无 Key）
-        data = self._http_json(session, SPOT_TICKER_URLS, params)
-        if data is None:
-            return
-        rows = data if isinstance(data, list) else [data]
-        self._apply_ticker_rows(rows, "futures_um", now)
+        # 全部合约 ticker 不可用时直接返回，保留已有合约价或由 _pull_last_close 用合约 K 线/种子补齐
+        return
 
     def _seed_last_close(self, symbol: str, market: str) -> float | None:
         try:
@@ -452,8 +450,8 @@ class LiveFeed:
         if seed:
             # 先记下种子价，若随后公开 K 线成功会被覆盖
             self._set_price(symbol, market, seed, int(time.time() * 1000))
-        # 主站 ticker 418 的冷却只跳过 fapi.binance.com 全市场 ticker，不阻止 fapi1 的 1m K 线
-        urls = SPOT_KLINES_URLS[:1] if market == "spot" else FUT_KLINES_URLS[:1]
+        # 主站 ticker 418 的冷却只跳过全市场 ticker，合约缺口品种在合约 K 线镜像间回退（绝不跨到 spot）
+        urls = SPOT_KLINES_URLS[:1] if market == "spot" else FUT_KLINES_URLS
         data = self._http_json(
             session,
             urls,
