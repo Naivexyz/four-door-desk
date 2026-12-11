@@ -154,7 +154,7 @@
           </div>
         </div>
         <div class="side-col">
-          <aside class="reco-card tile spec-combo-card" id="specComboCard" data-tile="specComboCard">
+          <aside class="reco-card tile spec-combo-card" id="recoCard" data-tile="recoCard">
             <div class="tile-bar" data-tile-drag>
               <span class="tile-grip" aria-hidden="true"></span>
               <p class="label">全能投机组合 <small>RWA 主力引擎 · 以损定仓 1%</small></p>
@@ -165,15 +165,11 @@
               <span id="specSigCount" class="muted">扫描中…</span>
             </div>
             <div id="specSigList" class="spec-sig-list"></div>
-          </aside>
-          <aside class="reco-card tile" id="recoCard" data-tile="recoCard" hidden>
-            <div class="tile-bar" data-tile-drag>
-              <span class="tile-grip" aria-hidden="true"></span>
-              <p class="label">四道门机会 <small>旧版已停用</small></p>
+            <div hidden aria-hidden="true">
+              <div id="recoAction" class="reco-action watch fd-status opp-wait">读取中</div>
+              <p id="recoHeadline" class="reco-headline"></p>
+              <div id="recoItems" class="reco-items"></div>
             </div>
-            <div id="recoAction" class="reco-action watch fd-status opp-wait">读取中</div>
-            <p id="recoHeadline" class="reco-headline">正在按四道门计算机会…</p>
-            <div id="recoItems" class="reco-items"></div>
           </aside>
           <section class="radar-card tile" id="radarCard" data-tile="radarCard" hidden>
             <div class="radar-head tile-bar" data-tile-drag>
