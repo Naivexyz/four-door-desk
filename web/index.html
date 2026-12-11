@@ -7,7 +7,7 @@
   <script>
     (function () { try { if (localStorage.getItem("gbt.desk.theme") === "dark") document.documentElement.setAttribute("data-theme", "dark"); } catch (e) {} })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=desk-ailogo-trade-1208" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261211-spec" />
   <link rel="icon" href="/static/avatar.jpg" />
 </head>
 <body>
@@ -20,14 +20,14 @@
         </button>
         <div id="logoMenu" class="logo-menu" hidden role="menu">
           <button type="button" role="menuitem" data-panel="aiAccessPanel">AI 接入</button>
-          <button type="button" role="menuitem" data-panel="aiCard">AI 策略盒</button>
+          <button type="button" role="menuitem" data-panel="aiCard">AI 助手</button>
           <button type="button" role="menuitem" data-panel="activityCard">活动日志</button>
           <button type="button" role="menuitem" data-panel="briefCard">当日简报</button>
         </div>
       </div>
       <div>
         <h1 id="title">Grok Bot Trading Desk</h1>
-        <p class="sub" id="subtitle">币安公开 K 线</p>
+        <p class="sub" id="subtitle">RWA 合约 · 全能投机组合</p>
       </div>
     </div>
     <div class="top-meta">
@@ -36,8 +36,8 @@
         <strong id="updatedAt">—</strong>
         <span class="tz">Asia/Shanghai</span>
       </div>
-      <div class="badge-mode" id="modeBadge">只提醒 · 不下单</div>
-      <div class="market-switch" role="tablist" aria-label="市场筛选">
+      <div class="badge-mode" id="modeBadge">纸面模拟 · 实盘关闭</div>
+      <div class="market-switch" role="tablist" aria-label="市场筛选" hidden>
         <button type="button" data-market="all" class="spot-entry">全部</button>
         <button type="button" data-market="spot" class="spot-entry">现货</button>
         <button type="button" data-market="futures_um" class="is-on">合约</button>
@@ -65,7 +65,7 @@
         <button type="button" data-cat="crypto">加密</button>
         <button type="button" data-cat="tradfi" title="美股、ETF、黄金等传统金融 RWA 资产（TOP 30 实时扫描，可展开币安全量目录）">RWA</button>
       </div>
-      <input type="search" id="symbolSearch" placeholder="搜索交易对，如 BTC、SOXL、黄金…" autocomplete="off" />
+      <input type="search" id="symbolSearch" placeholder="搜索 RWA / 加密，如 NVDA、SOXL、黄金、BTC…" autocomplete="off" />
       <p class="pos-legend" id="posLegend" hidden></p>
       <p class="pos-legend rwa-note" id="rwaNote" hidden></p>
       <section class="rwa-ai-card" id="rwaAiPanel" hidden aria-label="美股/RWA AI 评分与买点">
@@ -133,9 +133,9 @@
           </div>
           <div id="macdChart" class="chart-macd"></div>
           <p class="chart-foot" id="chartFoot" hidden></p>
-          <section id="signalTicker" class="signal-ticker" aria-label="趋势通道内交易信号">
+          <section id="signalTicker" class="signal-ticker" aria-label="趋势通道参考信号">
             <div class="ticker-head">
-              <h3>趋势通道内交易信号</h3>
+              <h3>趋势通道参考信号 <small class="muted">只读看盘 · 不自动开仓</small></h3>
             </div>
             <div id="signalTickerList" class="ticker-list" aria-live="polite">
               <p class="ticker-empty muted">等待新的合约买卖信号…</p>
@@ -194,7 +194,7 @@
         <div class="table-card tile" id="signalCard" data-tile="signalCard">
           <div class="tile-bar" data-tile-drag>
             <span class="tile-grip" aria-hidden="true"></span>
-            <h2>分周期信号 <small>仅合约</small></h2>
+            <h2>分周期结构参考 <small>只读看盘 · 主力开仓见右侧「全能投机组合」</small></h2>
           </div>
           <div class="table-wrap">
             <table>
@@ -291,36 +291,36 @@
           <div class="ai-head">
             <div class="ai-head-row panel-head" data-logo-drag>
               <span class="tile-grip" aria-hidden="true"></span>
-              <h2>AI 策略盒</h2>
+              <h2>AI 助手 <small>大模型问答（可附带当前 K 线上下文）</small></h2>
               <button type="button" id="btnAiAccess" class="ai-access-btn" aria-expanded="false" aria-controls="aiAccessPanel">AI 接入</button>
               <button type="button" class="ghost panel-close" data-close-panel="aiCard">关闭</button>
             </div>
           </div>
           <div class="alpha-grid">
             <div class="alpha-input">
-              <label for="alphaPrompt">提示词 / 策略条件</label>
-              <textarea id="alphaPrompt" rows="8" spellcheck="false" placeholder="可填写本机筛选条件，或任意要发给模型的提示。"></textarea>
+              <label for="alphaPrompt">向 AI 提问 / 分析当前走势</label>
+              <textarea id="alphaPrompt" rows="8" spellcheck="false" placeholder="输入你想让 AI 分析的问题（勾选下方可自动附带当前 K 线标的与周期）。"></textarea>
               <label class="ai-ctx">
-                <input type="checkbox" id="aiIncludeChart" />
+                <input type="checkbox" id="aiIncludeChart" checked />
                 发送查询时附加当前图表标的与周期
               </label>
               <div class="alpha-actions">
-                <button type="button" id="btnAlphaRun">开始筛选</button>
-                <button type="button" id="btnAiSend">发送查询</button>
-                <span id="alphaStatus" class="scan-status">筛选：等待提交</span>
-                <span id="aiQueryStatus" class="scan-status">查询：等待输入</span>
+                <button type="button" id="btnAiSend">发送给 AI</button>
+                <button type="button" id="btnAlphaRun" class="ghost" title="运行旧版链上筛选器">旧版筛币</button>
+                <span id="aiQueryStatus" class="scan-status">等待输入</span>
+                <span id="alphaStatus" class="scan-status" hidden>筛选：等待提交</span>
               </div>
             </div>
             <div class="alpha-flow">
-              <div class="alpha-counts" id="alphaCounts">
+              <div class="alpha-counts" id="alphaCounts" hidden>
                 <span>总数 <b id="alphaTotal">—</b></span>
                 <span>通过 <b id="alphaKept">—</b></span>
                 <span>淘汰 <b id="alphaDrop">—</b></span>
               </div>
-              <ol class="flow-steps" id="alphaSteps"></ol>
-              <pre class="flow-log" id="alphaLog"></pre>
-              <details class="ai-result-fold" id="aiResultFold">
-                <summary>模型返回</summary>
+              <ol class="flow-steps" id="alphaSteps" hidden></ol>
+              <pre class="flow-log" id="alphaLog" hidden></pre>
+              <details class="ai-result-fold" id="aiResultFold" open>
+                <summary>AI 回复与历史</summary>
                 <div class="ai-result-col">
                   <p class="hint" id="aiResultMeta" hidden></p>
                   <pre class="ai-result" id="aiResult"></pre>
@@ -329,8 +329,8 @@
               </details>
             </div>
           </div>
-          <div class="alpha-results">
-            <h3>符合条件的结果</h3>
+          <details class="alpha-results" style="padding: 6px 14px 10px;">
+            <summary class="muted" style="cursor:pointer;font-size:12px;">旧版链上筛选结果（已停用，按需展开）</summary>
             <p class="hint" id="alphaResultHint" hidden></p>
             <div class="table-wrap">
               <table>
@@ -351,7 +351,7 @@
                 </tbody>
               </table>
             </div>
-          </div>
+          </details>
         </section>
 
         <div class="table-card logo-panel" id="briefCard" hidden>
@@ -483,7 +483,7 @@
   </div>
 
   <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
-  <script src="/static/app.js?v=desk-drop-1m-2155"></script>
-  <script src="/static/tiles.js?v=desk-ailogo-trade-1208"></script>
+  <script src="/static/app.js?v=20261211-spec"></script>
+  <script src="/static/tiles.js?v=20261211-spec"></script>
 </body>
 </html>

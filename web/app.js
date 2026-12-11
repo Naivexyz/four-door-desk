@@ -2217,7 +2217,7 @@
     document.title = "Grok Bot Trading Desk";
     const at = s.autotrade || {};
     const armed = !!at.autotrade_armed;
-    $("subtitle").textContent = armed ? "币安公开 K 线 · 已开启自动交易" : "币安公开 K 线";
+    $("subtitle").textContent = armed ? "RWA 合约 · 全能投机组合 · 已开启实盘" : "RWA 合约 · 全能投机组合";
     const badge = $("modeBadge");
     badge.textContent = at.mode_label || (armed ? "已开启自动交易" : "只提醒 · 不下单");
     badge.className = "badge-mode" + (armed ? " armed" : "");
