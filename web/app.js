@@ -286,8 +286,8 @@
     return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  const ACTIVE_STRATEGY_IDS = ["channel_local", "macd_cross", "ema_cross", "ema120_daily"];
-  const HIDDEN_STRATEGY_TEXT = /RSI|布林|唐奇安|超级趋势|Supertrend|Donchian|Bollinger/i;
+  const ACTIVE_STRATEGY_IDS = ["channel_local", "ema_cross", "donchian", "supertrend"];
+  const HIDDEN_STRATEGY_TEXT = /RSI|布林|Bollinger|MACD|压制/i;
   function isActiveStrategyVote(v) {
     if (!v) return false;
     const id = String(v.id || "");
@@ -1123,6 +1123,10 @@
   function renderEma120Badge(data) {
     const el = $("ema120Badge");
     if (!el) return;
+    // 2026-12-11：旧「均线压制·对照」已下线，直接隐藏该角标保持图表顶部清爽
+    el.hidden = true;
+    el.textContent = "";
+    return;
     const info = ema120ShortAndLines(data);
     if (!info.has || !info.short) {
       el.hidden = true;
@@ -1839,9 +1843,10 @@
       return;
     }
     if (!row.ok) {
-      el.hidden = false;
-      el.className = "oi-badge na";
-      el.innerHTML = `<span class="oi-title">OI</span><span class="oi-sub">${escapeHtml(row.note || "暂无数据")}</span>`;
+      // OI 拉取失败（如 fapi 418 限流）时直接隐藏，不在主图上方贴报错信息
+      el.hidden = true;
+      el.textContent = "";
+      el.className = "oi-badge";
       return;
     }
     const parts = [];
@@ -3969,9 +3974,9 @@
     if (!box) return;
     const raw = strategyCatalog.length ? strategyCatalog : [
       { id: "channel_local", short: "通道箱体", name: "本机通道/箱体", enabled: true },
-      { id: "macd_cross", short: "MACD·对照", name: "MACD 金死叉（对照）", enabled: true },
-      { id: "ema_cross", short: "均线交叉·对照", name: "EMA9/26 交叉（对照）", enabled: true },
-      { id: "ema120_daily", short: "均线压制·对照", name: "日线 EMA120（对照）", enabled: true },
+      { id: "ema_cross", short: "EMA9/26交叉", name: "EMA9/26 均线交叉（1h 主力）", enabled: true },
+      { id: "donchian", short: "唐奇安突破", name: "Donchian 20/10 通道突破（4h 主力）", enabled: true },
+      { id: "supertrend", short: "Supertrend", name: "Supertrend(10,3) 趋势线（4h 共振）", enabled: true },
     ];
     // 暂时只展示 enabled !== false 的四项（后端会标 enabled）
     const items = raw.filter((s) => s && s.enabled !== false);
