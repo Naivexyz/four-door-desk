@@ -181,8 +181,10 @@ class PaperLedger:
         self.currency = str(paper.get("currency", "USDT"))
         self.trade_fraction = float(paper.get("trade_fraction", 0.05))
         self.auto_fill = bool(paper.get("auto_fill", True))
-        self.entry_mode = str(paper.get("entry_mode", "channel") or "channel").lower()
-        self.rwa_rsi2_enabled = bool(paper.get("rwa_rsi2_enabled", True))
+        raw_mode = str(paper.get("entry_mode", "spec_combo") or "spec_combo").lower()
+        # 2026-12-11：四道门已废弃，即使旧本机 config.yaml 仍残留 four_door 也自动升级为 spec_combo（全能投机组合）
+        self.entry_mode = "spec_combo" if raw_mode in ("", "four_door") else raw_mode
+        self.rwa_rsi2_enabled = bool(paper.get("rwa_rsi2_enabled", False))
         self.order_margin_usdt = float(paper["order_margin_usdt"]) if paper.get("order_margin_usdt") is not None else None
         self.leverage = float(paper["leverage"]) if paper.get("leverage") is not None else None
         # 2026-12-09：align_with_live=true 时单笔保证金改写为实盘上限/实盘杠杆
@@ -556,8 +558,8 @@ class PaperLedger:
         # 2026-12-08 店小二：paper.auto_fill=false 时纸面冻结（on_live_tick 已整体跳过），此处再兜底。
         if not getattr(self, "auto_fill", True):
             return []
-        # 四道门模式：禁止旧通道「贴轨实时开仓」
-        if str(getattr(self, "entry_mode", "") or "").lower() == "four_door":
+        # 非 channel 模式（spec_combo / rwa_rsi2）：彻底禁止旧通道「贴轨实时开仓」
+        if str(getattr(self, "entry_mode", "") or "").lower() != "channel":
             return []
         from .positions import _price_from_quotes
         from .paper_sim import _near_level, _num
@@ -756,31 +758,10 @@ class PaperLedger:
 
         SUCCESS = {"买入", "开空", "卖出", "平空", "加仓"}
 
-        # 四道门：首次真正开仓前，把当前已挂「可交易机会」写入 baseline，避免开启瞬间全开
-        if str(getattr(self, "entry_mode", "") or "").lower() == "four_door" and not getattr(self, "four_door_baseline_at", None):
-            seeded = seed_four_door_baseline(self, charts)
-            self.four_door_baseline_at = now
-            self.sim_started_at = now
-            # 立刻落盘，防止重启后重复种子前又扫到同一批
-            self.updated_at = now
-            self.save()
-
-        fd_mode = str(getattr(self, "entry_mode", "") or "").lower() == "four_door"
-        fd_listed: set[str] = set()
-        if fd_mode:
-            fd_listed = four_door_listed_keys(charts)
-            seen = getattr(self, "fd_seen_keys", None)
-            if seen is None:
-                seen = set()
-                self.fd_seen_keys = seen
-            # 进程启动后的第一轮扫描：当时已挂着的机会全部记为已用，本轮不开这些旧机会
-            fd_startup_scan = not _FD_PROCESS_STATE.get("startup_baseline_done")
-            if fd_startup_scan and charts:
-                seen |= fd_listed
-            # 已用 = 已出现过 / 已因资金不足跳过 / 启动前已挂 → 本轮不得再开
-            self.filled_keys |= {k for k in seen if k.startswith("fd|open_")}
-
-        mode_low = str(getattr(self, "entry_mode", "") or "").lower()
+        # 2026-12-11：已彻底移除四道门（plan_four_door）自动开仓逻辑，仅执行全能投机组合 spec_combo（或显式选定的模式）
+        mode_low = str(getattr(self, "entry_mode", "spec_combo") or "spec_combo").lower()
+        if mode_low == "four_door":
+            mode_low = "spec_combo"
         spec_only_mode = mode_low == "spec_combo"
         rwa_only_mode = mode_low == "rwa_rsi2"
         decisions = []
@@ -789,13 +770,8 @@ class PaperLedger:
             decisions.extend(plan_spec_combo(self, charts, now))
         if rwa_only_mode or getattr(self, "rwa_rsi2_enabled", False):
             decisions.extend(plan_rwa_rsi2(self, charts, now))
-        if fd_mode and not rwa_only_mode and not spec_only_mode:
-            decisions.extend(plan_four_door(self, charts, now))
-            # 通道 plan 仅保留平仓/硬止损类（开仓已被 plan 内门禁跳过）
-            decisions.extend(plan_paper_sim(self, signals, now))
-        else:
-            # spec_combo / rwa_rsi2 模式下 plan_paper_sim 同样已拦截新开仓，仅负责遗留旧仓的平仓/硬止损
-            decisions.extend(plan_paper_sim(self, signals, now))
+        # plan_paper_sim 在 spec_combo / rwa_rsi2 下已拦截新开仓，仅负责遗留旧仓平仓/硬止损
+        decisions.extend(plan_paper_sim(self, signals, now))
 
         for dec in decisions:
             if dec.fill_key in self.filled_keys:
@@ -887,17 +863,9 @@ class PaperLedger:
                 pos["last_bar_high"] = ex.get("high")
             if ex.get("low") is not None:
                 pos["last_bar_low"] = ex.get("low")
-        # 扫描结束：本轮已列出的四道门「可交易机会」信号 K 记为已出现。
-        # 本轮第一次出现的 K 已在上面的 decisions 里正常判断过开仓；
-        # 从下一轮起，同一根 K 即使资金释放也不再补开。
-        if fd_mode:
-            self.fd_seen_keys |= fd_listed
         self.updated_at = now
         self._touch_equity(now)
         self.save()
-        # 首轮标记已落盘后才算完成；charts 为空（扫描失败）时留到下一轮
-        if fd_mode and fd_startup_scan and charts:
-            _FD_PROCESS_STATE["startup_baseline_done"] = True
         return new_rows
 
     def _pos_side(self, pos: dict[str, Any] | None) -> str:

@@ -4250,9 +4250,8 @@
   function renderBriefing(s) {
     const el = $("briefing");
     if (!el) return;
-    // Phase C：简报里的「主推荐 / 多策略共振 N对M」只按展示层改写成四道门口径与诊断备注；var/briefing.md 文件本身不改。
     const text = spaceBriefing(s.briefing || "等待简报…")
-      .replace(/^- 主推荐：.*$/m, () => "- 四道门机会：" + fourDoorBriefLine())
+      .replace(/^- 主推荐：.*$/m, "- 当前主力引擎：全能投机组合（1h EMA9/26 + 4h Donchian + 4h 三重共振，以损定仓 1%）")
       .replace(/^## 主推荐与非观望\s*$/m, "## 旧通道/箱体信号（仅诊断，非交易结论）")
       .replace(/多策略共振：/g, "诊断·策略同向：")
       .replace(/同意(买入|卖出)（\d+对\d+）/g, (m, d) => "同向" + (d === "买入" ? "偏多" : "偏空"));
@@ -5004,6 +5003,4 @@
   }
   setInterval(() => loadSpecSignals(), 30000);
   setTimeout(() => loadSpecSignals(), 1200);
-  setInterval(() => loadOpportunities(false), 30000);
-  setTimeout(() => loadOpportunities(true), 1500);
 })();

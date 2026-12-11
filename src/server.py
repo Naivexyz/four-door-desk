@@ -433,12 +433,6 @@ def create_app(state: DeskState) -> FastAPI:
         data = state.chart(symbol.upper(), market, interval)
         data = _merge_forming(data, symbol.upper(), market, interval)
         data = annotate_chart(data, strategy, cfg=state.cfg)
-        # 四道门机会摘要：供前端通道轨标「四道门·做多/做空」（只读）
-        try:
-            from .opportunity import attach_chart_opportunity
-            data = attach_chart_opportunity(data, style=style)
-        except Exception as exc:  # noqa: BLE001
-            data["opportunity"] = {"ok": False, "error": str(exc), "status": "等", "direction": None}
         return data
 
     @app.get("/api/quotes")

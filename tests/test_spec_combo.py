@@ -97,12 +97,23 @@ def test_ema926_1h_cross_and_trail_exit():
         assert decs[0].sig.extras["risk_notional_usdt"] > 0
 
 
+def test_legacy_four_door_config_auto_upgrades_to_spec_combo():
+    cfg = {"paper": {"entry_mode": "four_door", "initial_cash": 10000}}
+    with tempfile.TemporaryDirectory() as td:
+        cfg["paper"]["ledger_path"] = str(Path(td) / "l.json")
+        ledger = PaperLedger(cfg)
+        assert ledger.entry_mode == "spec_combo"
+        assert ledger.check_rail_entries_live({}) == []
+
+
 def main() -> int:
     test_donchian_4h_breakout_and_exit_in_ledger()
     print("PASS test_donchian_4h_breakout_and_exit_in_ledger")
     test_ema926_1h_cross_and_trail_exit()
     print("PASS test_ema926_1h_cross_and_trail_exit")
-    print("2 passed, 0 failed")
+    test_legacy_four_door_config_auto_upgrades_to_spec_combo()
+    print("PASS test_legacy_four_door_config_auto_upgrades_to_spec_combo")
+    print("3 passed, 0 failed")
     return 0
 
 
