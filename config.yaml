@@ -20,10 +20,9 @@ intervals:
   - 1d
 # 1m/5m 不放进主 intervals；由 scan.scalp_intervals 仅对合约追加（见上）
 
-# 交易对宇宙（2026-12-04 由币安公开 ticker/exchangeInfo 按 USDT quoteVolume 现场更新）
-# 加密 / 传统金融各取成交量 TOP 30。排除稳定币对（USDC/FDUSD/TUSD/USDP/DAI/USD1/BUSD/USDE 等）及无趋势意义的报价。
+# 交易对宇宙（2026-12-11：加密精简为成交量 TOP 15，传统金融/RWA 保持成交量 TOP 30）
+# 排除稳定币对（USDC/FDUSD/TUSD/USDP/DAI/USD1/BUSD/USDE 等）及无趋势意义的报价。
 # 点名标的 SOXL、XAU、SNDK、SKHYNIX（及已加入的 SKHYUSDT）全部保留，且均在 TradFi TOP 30 内。
-# 若 30 档刷新与界面仍流畅，可再试 TOP 50；若明显拖慢则退回仍流畅的一档。
 # markets 只写该标的在币安实际存在的市场，不写假数据。
 universe:
   crypto:
@@ -42,21 +41,6 @@ universe:
     - {symbol: FIGHTUSDT, name: FIGHT, markets: [futures_um]}
     - {symbol: 1000PEPEUSDT, name: 1000PEPE, markets: [futures_um]}
     - {symbol: STRKUSDT, name: STRK, markets: [spot, futures_um]}
-    - {symbol: ENAUSDT, name: ENA, markets: [spot, futures_um]}
-    - {symbol: SUIUSDT, name: SUI, markets: [spot, futures_um]}
-    - {symbol: ADAUSDT, name: ADA, markets: [spot, futures_um]}
-    - {symbol: UNIUSDT, name: UNI, markets: [spot, futures_um]}
-    - {symbol: TRUMPUSDT, name: TRUMP, markets: [spot, futures_um]}
-    - {symbol: LINKUSDT, name: LINK, markets: [spot, futures_um]}
-    - {symbol: ALGOUSDT, name: ALGO, markets: [spot, futures_um]}
-    - {symbol: BTWUSDT, name: BTW, markets: [futures_um]}
-    - {symbol: TAOUSDT, name: TAO, markets: [spot, futures_um]}
-    - {symbol: AVAXUSDT, name: AVAX, markets: [spot, futures_um]}
-    - {symbol: WLDUSDT, name: WLD, markets: [spot, futures_um]}
-    - {symbol: FILUSDT, name: FIL, markets: [spot, futures_um]}
-    - {symbol: AAVEUSDT, name: AAVE, markets: [spot, futures_um]}
-    - {symbol: ASTERUSDT, name: ASTER, markets: [spot, futures_um]}
-    - {symbol: LTCUSDT, name: LTC, markets: [spot, futures_um]}
   tradfi:
     - {symbol: SOXLUSDT, name: SOXL, markets: [futures_um], note: "点名 SOXL"}
     - {symbol: XAUUSDT, name: XAU, markets: [futures_um], note: "点名 XAU，黄金 TradFi 永续"}
@@ -117,6 +101,9 @@ paper:
   auto_fill: true
   # 开仓依据：四道门「可交易机会」；不用旧趋势通道贴轨信号开仓
   entry_mode: four_door
+  # 2026-12-11：美股/RWA 顺势回调 RSI-2 纸面通道（5 年样本外 179 笔胜率 68.2%、PF 1.56、回撤 5.4%）
+  # 仅对 tradfi 标的 1d 日线生效：Close > MA160 且 RSI(2) < 10 回踩做多，站上 MA5 止盈，2.5×ATR 止损
+  rwa_rsi2_enabled: true
   # 每笔 500U 保证金 × 3 倍杠杆 → 名义 1500 USDT；开仓占用按保证金算（可用保证金 = 权益 − Σ开仓名义/杠杆），3 倍时总名义上限 ≈ 权益×3
   order_margin_usdt: 500
   # 2026-12-09：杠杆改成配置项（默认 3，可改 5/10，改配置即生效，不用改代码）
@@ -245,9 +232,10 @@ opportunity:
     fake_break_geom: 0.05
 
 # 2026-12-09：标的宇宙每周刷新（scripts/refresh_universe.py）
+# 2026-12-11：加密精简为成交量 TOP 15，RWA/TradFi 保持 TOP 30
 universe_filters:
   min_quote_volume_usdt: 1000000
-  top_n_crypto: 30
+  top_n_crypto: 15
   top_n_tradfi: 30
   pinned:
     - SOXL

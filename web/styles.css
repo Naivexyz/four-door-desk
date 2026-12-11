@@ -2455,3 +2455,95 @@ html[data-theme="dark"] .oi-badge.na { background: rgba(40, 44, 56, 0.8); color:
   padding: 0 14px 12px;
 }
 #logoPanels > #aiCard.logo-panel .panel-close { flex: 0 0 auto; }
+
+/* 2026-12-11：美股/RWA AI 评分榜、目标仓位与 RSI-2 回调买点（嵌入现有传统金融/RWA 侧栏） */
+.rwa-ai-card {
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.rwa-ai-card[hidden] { display: none !important; }
+.rwa-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.rwa-ai-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mint-deep);
+}
+.rwa-ai-actions {
+  display: flex;
+  gap: 4px;
+}
+.rwa-ai-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rwa-ai-btn:hover { color: var(--ink); border-color: var(--mint); }
+.rwa-ai-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 11px;
+  color: var(--ink);
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed var(--line);
+}
+.rwa-ai-summary .muted { color: var(--muted); margin-left: auto; }
+.rwa-ai-summary b.is-buy { color: var(--buy); }
+.rwa-ai-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+.rwa-ai-list[hidden] { display: none !important; }
+.rwa-ai-row {
+  display: grid;
+  grid-template-columns: 52px 48px 42px 1fr;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.rwa-ai-row:hover {
+  background: var(--watch-bg);
+  border-color: var(--line);
+}
+.rwa-ai-row.is-trigger {
+  background: var(--buy-bg);
+  border-color: var(--buy);
+}
+.rwa-ai-sym { font-weight: 700; }
+.rwa-ai-sc { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rwa-ai-wt { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.rwa-ai-pill {
+  justify-self: end;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.rwa-ai-pill.is-buy { background: var(--buy); color: #fff; font-weight: 600; }
+.rwa-ai-pill.is-watch { background: var(--mint-bg); color: var(--mint-deep); }
+.rwa-ai-pill.is-off { background: var(--watch-bg); color: var(--muted); }

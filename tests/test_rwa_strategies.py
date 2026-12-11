@@ -113,12 +113,71 @@ def test_portfolio_costs_and_live_eval():
         assert "pb_signal" in it and "weight_ensemble" in it
 
 
+def test_universe_counts_and_plan_rwa_rsi2():
+    import yaml
+    from src.paper_sim import plan_rwa_rsi2
+
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    assert len(cfg["universe"]["crypto"]) == 15
+    assert len(cfg["universe"]["tradfi"]) == 30
+    assert cfg["universe_filters"]["top_n_crypto"] == 15
+    assert cfg["universe_filters"]["top_n_tradfi"] == 30
+    assert cfg["paper"]["rwa_rsi2_enabled"] is True
+
+    # 构造一根触发 RSI-2 顺势回调的 tradfi 1d 图表（长期上涨后最后 2 天急跌，仍站上 MA160）
+    t0 = 1_700_000_000
+    closes = list(np.linspace(100.0, 200.0, 178)) + [190.0, 180.0]
+    candles = []
+    for i, c in enumerate(closes):
+        o = closes[i - 1] if i > 0 else c
+        candles.append({
+            "time": t0 + i * 86400,
+            "open": float(o),
+            "high": float(max(o, c) * 1.005),
+            "low": float(min(o, c) * 0.995),
+            "close": float(c),
+            "volume": 1000.0,
+        })
+
+    class _DummyLedger:
+        positions: dict = {}
+        filled_keys: set = set()
+        initial_cash = 10000.0
+        order_margin_usdt = 500.0
+        leverage = 3.0
+        cfg = {"paper": {}}
+        def open_entry_notional(self): return 0.0
+        def _pos_side(self, p): return p.get("side", "long")
+
+    ledger = _DummyLedger()
+    chart = {"symbol": "NVDAUSDT", "market": "futures_um", "category": "tradfi", "interval": "1d", "candles": candles}
+    decs = plan_rwa_rsi2(ledger, {"k": chart}, "2026-12-11 20:00")
+    assert len(decs) == 1 and decs[0].op == "open_long"
+    assert decs[0].sig.extras["entry_source"] == "rwa_rsi2"
+    assert decs[0].sig.extras["rwa_stop_price"] < 180.0
+
+    # 模拟已持有该仓位，下一天反弹站上 MA5 -> 触发止盈平仓
+    ledger.positions = {
+        "NVDAUSDT|futures_um": {
+            "side": "long",
+            "entry_source": "rwa_rsi2",
+            "rwa_stop_price": decs[0].sig.extras["rwa_stop_price"],
+            "rwa_entry_bar_ts": candles[-1]["time"],
+        }
+    }
+    candles.append({"time": candles[-1]["time"] + 86400, "open": 182.0, "high": 205.0, "low": 181.0, "close": 202.0, "volume": 1000.0})
+    decs2 = plan_rwa_rsi2(ledger, {"k": chart}, "2026-12-12 20:00")
+    assert len(decs2) == 1 and decs2[0].op == "close_long"
+    assert "站上MA5止盈" in decs2[0].note
+
+
 def main() -> int:
     tests = [
         test_pullback_rsi2_no_lookahead,
         test_dual_momentum_no_lookahead_and_bear_cash,
         test_ai_multifactor_no_lookahead,
         test_portfolio_costs_and_live_eval,
+        test_universe_counts_and_plan_rwa_rsi2,
     ]
     for fn in tests:
         fn()

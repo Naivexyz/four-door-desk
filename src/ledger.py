@@ -27,6 +27,7 @@ from .paper_sim import (
     STOP_ATR_MULT,
     plan as plan_paper_sim,
     plan_four_door,
+    plan_rwa_rsi2,
     seed_four_door_baseline,
     sim_snapshot_fields,
     four_door_listed_keys,
@@ -181,6 +182,7 @@ class PaperLedger:
         self.trade_fraction = float(paper.get("trade_fraction", 0.05))
         self.auto_fill = bool(paper.get("auto_fill", True))
         self.entry_mode = str(paper.get("entry_mode", "channel") or "channel").lower()
+        self.rwa_rsi2_enabled = bool(paper.get("rwa_rsi2_enabled", True))
         self.order_margin_usdt = float(paper["order_margin_usdt"]) if paper.get("order_margin_usdt") is not None else None
         self.leverage = float(paper["leverage"]) if paper.get("leverage") is not None else None
         # 2026-12-09：align_with_live=true 时单笔保证金改写为实盘上限/实盘杠杆
@@ -735,6 +737,10 @@ class PaperLedger:
             # 2026-12-09：入场时刻 ATR（供硬止损 max(区宽半宽, 1×ATR) 与备用出场追踪止损用）
             if ex.get("entry_atr") is not None:
                 pos["entry_atr"] = ex.get("entry_atr")
+            # 2026-12-11：美股/RWA RSI-2 顺势回调字段落盘
+            for k in ("entry_source", "rwa_stop_price", "rwa_entry_bar_ts", "rwa_rsi2"):
+                if ex.get(k) is not None:
+                    pos[k] = ex.get(k)
             pos["pending_bar"] = None
             # 不用入场棒高低作止损依据（入场前影线会假平）
             pos["last_bar_high"] = None
@@ -771,6 +777,8 @@ class PaperLedger:
             self.filled_keys |= {k for k in seen if k.startswith("fd|open_")}
 
         decisions = []
+        if getattr(self, "rwa_rsi2_enabled", False):
+            decisions.extend(plan_rwa_rsi2(self, charts, now))
         if fd_mode:
             decisions.extend(plan_four_door(self, charts, now))
             # 通道 plan 仅保留平仓/硬止损类（开仓已被 plan 内 four_door 门禁跳过）

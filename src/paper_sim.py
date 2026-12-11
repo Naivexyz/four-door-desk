@@ -658,6 +658,133 @@ def plan_four_door(ledger: "PaperLedger", charts: dict[str, Any] | None, now: st
     return decisions
 
 
+def plan_rwa_rsi2(ledger: "PaperLedger", charts: dict[str, Any] | None, now: str) -> list[Decision]:
+    """美股/RWA 顺势回调 RSI-2 纸面规划（2026-12-11 新增）。
+
+    仅作用于 category == 'tradfi' 且 interval == '1d' 的已收盘日线：
+      - 开仓（做多）：Close > MA160 且 RSI(2) < 10 且 Close < MA5；
+        硬止损 = 入场价 - 2.5×ATR(14)（sim_entry_width 设为 5×ATR，使实时硬止损自然对齐）。
+      - 平仓（只管 entry_source == 'rwa_rsi2' 仓位）：
+        1) 日线收盘站上 MA5 → 止盈平多；
+        2) 日线低点触及或跌破止损价 → 硬止损平多；
+        3) 持仓满 10 个日线周期 → 超时平多。
+    """
+    if not charts:
+        return []
+    import pandas as pd
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from .indicators import atr as _atr_s, rsi as _rsi_s
+    from .opportunity import _closed_candles
+
+    tz = ZoneInfo("Asia/Shanghai")
+    decisions: list[Decision] = []
+    used_keys: set[str] = set()
+    max_pos, max_notional = _fd_position_caps(ledger)
+    margin = _num(getattr(ledger, "order_margin_usdt", None))
+    lev = _num(getattr(ledger, "leverage", None))
+    per_trade_notional = margin * lev if margin > 0 and lev > 0 else 1500.0
+    open_count = len(getattr(ledger, "positions", None) or {})
+    try:
+        open_notional = float(ledger.open_entry_notional())
+    except Exception:
+        open_notional = 0.0
+    opened_now = 0
+
+    for chart in charts.values():
+        if not isinstance(chart, dict):
+            continue
+        if str(chart.get("market") or "") != SIM_MARKET:
+            continue
+        if str(chart.get("category") or "") != "tradfi":
+            continue
+        if str(chart.get("interval") or "") != "1d":
+            continue
+        bars = _closed_candles(chart)
+        if len(bars) < 165:
+            continue
+        df = pd.DataFrame(bars)
+        close_s = df["close"].astype(float)
+        ma160 = float(close_s.rolling(160).mean().iloc[-1])
+        ma5 = float(close_s.rolling(5).mean().iloc[-1])
+        rsi2 = float(_rsi_s(close_s, 2).iloc[-1])
+        atr14 = float(_atr_s(df, 14).iloc[-1])
+        last_close = float(close_s.iloc[-1])
+        last_low = float(df["low"].astype(float).iloc[-1])
+        last_t = int(bars[-1]["time"])
+        bar_time = datetime.fromtimestamp(last_t, tz).strftime("%Y-%m-%d %H:%M")
+        symbol = str(chart.get("symbol") or "")
+        market = str(chart.get("market") or SIM_MARKET)
+        pos_key = _pos_key(symbol, market)
+        existing = ledger.positions.get(pos_key)
+
+        # —— 已持有的 rwa_rsi2 多单：止损 / 站上 MA5 止盈 / 超时 ——
+        if existing and str(existing.get("entry_source") or "") == "rwa_rsi2":
+            if ledger._pos_side(existing) != "long":
+                continue
+            stop_px = _num(existing.get("rwa_stop_price"))
+            entry_bar_t = int(_num(existing.get("rwa_entry_bar_ts"), 0))
+            bars_held = int((last_t - entry_bar_t) // 86400) if entry_bar_t > 0 and last_t > entry_bar_t else 0
+            exit_reason = ""
+            fill_px: float | None = None
+            if stop_px > 0 and last_low <= stop_px:
+                exit_reason = f"美股RSI-2硬止损（触及 {stop_px:.4g}）"
+                fill_px = stop_px
+            elif ma5 == ma5 and last_close > ma5 and bars_held >= 1:
+                exit_reason = f"美股RSI-2站上MA5止盈（收盘 {last_close:.4g} > MA5 {ma5:.4g}）"
+            elif bars_held >= 10:
+                exit_reason = f"美股RSI-2持仓满{bars_held}天超时平仓"
+            if exit_reason:
+                fk = f"rwa_rsi2|close_long|{symbol}|{market}|1d|{bar_time}"
+                if fk not in ledger.filled_keys and fk not in used_keys:
+                    sig = Signal(
+                        action="该卖", symbol=symbol, market=market, interval="1d",
+                        price=fill_px or last_close, bar_time=bar_time,
+                        reasons=[exit_reason], extras={"entry_source": "rwa_rsi2"},
+                    )
+                    used_keys.add(fk)
+                    decisions.append(Decision(fk, "close_long", sig, fill_px or last_close,
+                                              f"{exit_reason}。纸面已平多", "卖出", fill_price=fill_px))
+            continue
+
+        # —— 空仓：检查顺势回调 RSI-2 买点 ——
+        if existing:
+            continue
+        if not (ma160 == ma160 and ma5 == ma5 and rsi2 == rsi2 and atr14 == atr14 and atr14 > 0):
+            continue
+        if not (last_close > ma160 and rsi2 < 10.0 and last_close < ma5):
+            continue
+        fk = f"rwa_rsi2|open_long|{symbol}|{market}|1d|{bar_time}"
+        if fk in ledger.filled_keys or fk in used_keys:
+            continue
+        if open_count + opened_now >= max_pos:
+            continue
+        if open_notional + per_trade_notional * (opened_now + 1) > max_notional + 1e-9:
+            continue
+        stop_px = last_close - 2.5 * atr14
+        if stop_px <= 0:
+            continue
+        extras = {
+            "sim_entry_regime": "rwa_rsi2",
+            "sim_entry_structure": "rwa_rsi2",
+            "entry_source": "rwa_rsi2",
+            "entry_atr": atr14,
+            "sim_entry_width": 5.0 * atr14,  # HALF_WIDTH_K=0.5 -> 实时硬止损 2.5×ATR
+            "rwa_stop_price": stop_px,
+            "rwa_entry_bar_ts": last_t,
+            "rwa_rsi2": round(rsi2, 2),
+        }
+        why = f"美股顺势回调RSI-2（收盘{last_close:.4g}>MA160 {ma160:.4g}，RSI2={rsi2:.1f}<10，止损{stop_px:.4g}，目标站上MA5 {ma5:.4g}）"
+        sig = Signal(
+            action="该买", symbol=symbol, market=market, interval="1d",
+            price=last_close, bar_time=bar_time, reasons=[why], extras=extras,
+        )
+        used_keys.add(fk)
+        opened_now += 1
+        decisions.append(Decision(fk, "open_long", sig, last_close, f"{why}。纸面已开多", "买入"))
+    return decisions
+
+
 
 # 2026-12-08 22:01 店小二同意的四道门出场五条：
 #   1) 四道门开的仓不再套用震荡的上沿止盈 / 下沿止盈（four_door 之前被当成 range）。
@@ -914,6 +1041,9 @@ def plan(ledger: "PaperLedger", signals: list[Signal], now: str) -> list[Decisio
 
     for pos_key, sigs in by_key.items():
         existing = ledger.positions.get(pos_key)
+        if existing and str(existing.get("entry_source") or "") == "rwa_rsi2":
+            # 美股/RWA 顺势回调 RSI-2 仓位由 plan_rwa_rsi2 独立管理出场（站上 MA5 / 2.5×ATR 硬止损 / 超时）
+            continue
         side = ledger._pos_side(existing) if existing else ""
         sigs = _prefer(sigs)
         closed = False
